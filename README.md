@@ -1,0 +1,233 @@
+# team-orchestrator
+
+A Claude Code plugin for hierarchical multi-team agent work: one Main Orchestrator, one leader per team, and specialist members. Teams run in dependency order, hand off versioned deliverables, and send problems back upstream only through the orchestrator. The rules are enforced in code (a message gateway, a state machine and a tool guard), not just stated in prompts.
+
+## Why this runtime design
+
+Checked against the installed Claude Code (2.1.335):
+
+| Option | Verdict |
+|---|---|
+| Agent Teams (experimental) | One team per session, no nested teams, and in `-p` mode the lead does not spawn teammates. It cannot hold several isolated teams. |
+| In-session subagents | Run inside the parent session, so they share its process and tools; nothing separates two teams. |
+| **One headless `claude -p` process per agent, linked by a broker** | Chosen. Each agent gets its own session (resumable with `--resume`), its own identity token in its environment, and only the `mto` CLI as a communication channel. |
+
+There was no earlier orchestration, agent or team setup under `~/.claude` to preserve or merge with.
+
+## Architecture
+
+```mermaid
+flowchart TB
+    U([Human operator<br/>/team-orchestrator:orchestrate]) -- init / run / resolve --> R
+    subgraph Engine [mto engine: SQLite state, single source of truth]
+        R[Runner<br/>wakes agents with unread mail] --- GW{{Message gateway<br/>identity + routing policy}}
+        GW --- SM[Workflow state machine<br/>deliverables, issues, revisions, limits]
+    end
+    O[Main Orchestrator<br/>claude -p] <--> GW
+    subgraph TA [Team A]
+        LA[Leader A] <--> MA1[Member] & MA2[Member]
+        MA1 <--> MA2
+    end
+    subgraph TB [Team B]
+        LB[Leader B] <--> MB1[Member] & MB2[Member]
+        MB1 <--> MB2
+    end
+    LA <--> GW
+    LB <--> GW
+```
+
+Every arrow between agents passes through the gateway. Members talk freely inside their team. Leaders talk to the orchestrator. The orchestrator talks to leaders and the human. Every other route is refused.
+
+### Allowed routes (enforced in `engine/mto/gateway.py`)
+
+| Sender → recipient | Allowed message types |
+|---|---|
+| member ↔ member or leader, same team | NOTE, QUESTION, ANSWER, FINDING, REVIEW_REQUEST, REVIEW_RESULT, ISSUE_REPORT, BLOCKER, TASK_UPDATE, REVISION_REQUEST |
+| leader → orchestrator | TEAM_STATUS, BLOCKER; HANDOFF, ISSUE_REPORT, REVISION_SUBMITTED only via `submit` / `report-issue` |
+| orchestrator → leader | TEAM_STATUS, BLOCKER; TEAM_ASSIGNMENT, HANDOFF, REVISION_REQUEST, APPROVAL, REJECTION only via their commands |
+| orchestrator → user | BLOCKER, FINAL_DELIVERY |
+| anything else | refused and written to the audit log |
+
+Protocol messages such as APPROVAL can only be emitted by the command that performs the matching state change, so a message can never claim something the state does not show.
+
+## Execution flow
+
+```mermaid
+sequenceDiagram
+    participant H as Human
+    participant O as Orchestrator
+    participant LA as Leader A
+    participant A as Team A members
+    participant LB as Leader B
+    participant B as Team B members
+    H->>O: mto init + mto run (objective, teams)
+    O->>O: mto plan (per-team instructions)
+    O->>LA: TEAM_ASSIGNMENT (engine activates A: no dependencies)
+    LA->>A: tasks, proposals, reviews (internal)
+    LA->>LA: complete-work → INTERNAL_REVIEW
+    LA->>O: HANDOFF (DLV-A v1)
+    O->>O: validate + approve (only the orchestrator can)
+    O->>LB: TEAM_ASSIGNMENT + approved DLV-A v1 (engine activates B)
+    LB->>LB: review-upstream A v1 (required before any task)
+    LB->>B: tasks
+    B->>LB: ISSUE_REPORT (evidence: defect in A's work)
+    LB->>O: ISSUE_REPORT ISS-1
+    O->>O: decide-issue accept (refused without evidence)
+    O->>LA: REVISION_REQUEST (responsible agents, sections)
+    LA->>A: wake only the responsible member(s)
+    LA->>O: REVISION_SUBMITTED (DLV-A v2, v1 kept)
+    O->>O: approve v2 → v1 superseded, B's work on v1 marked stale
+    O->>LB: HANDOFF kind=revalidation (DLV-A v2)
+    LB->>O: review-upstream A v2 --resolves ISS-1
+    LB->>O: HANDOFF (DLV-B v1, built on A v2)
+    O->>O: approve, finalize
+    O->>H: FINAL_DELIVERY
+```
+
+Plain-text version of the revision loop:
+
+```
+Team B member --ISSUE_REPORT--> Team B leader --report-issue--> ORCHESTRATOR
+ORCHESTRATOR --decide accept--> REVISION_REQUEST --> Team A leader --> responsible member only
+Team A leader --submit v2--> ORCHESTRATOR --approve--> v1 superseded, downstream marked stale
+ORCHESTRATOR --HANDOFF(revalidation)--> Team B leader --review-upstream --resolves--> issue resolved
+(unresolved: --unresolved + evidence -> next revision cycle, or human escalation at the limit)
+```
+
+## How isolation is enforced
+
+1. **Identity from tokens, not claims.** The runner issues a fresh random token per agent activation and passes it only through the child process environment. Only its SHA-256 hash is stored. The CLI derives sender, team and role from it. A forged or rotated token is rejected (tested).
+2. **Gateway routing policy.** `deny_reason()` checks every message against the table above. Denials raise `GatewayDenied` and are logged as `gateway_denied`.
+3. **Role checks on every command.** Only the orchestrator can approve, reject, decide issues or finalize. Only leaders can submit, report issues or create tasks. Only the human (no token) can init, run or resolve escalations.
+4. **Native side channels are switched off** for spawned agents: `--disallowedTools Agent,Task,SendMessage,TeamCreate,TeamDelete,TaskCreate,TaskUpdate,TaskList,TaskGet,ListAgents,Workflow`.
+5. **A PreToolUse hook** (`hooks/guard.py`, passed with `--settings`) blocks the same tools, any file or shell access to the `.mto` state, `MTO_*` variable tampering, `sqlite`, and human-only commands. For a team with `write_scope` it refuses Edit, Write and NotebookEdit outside those patterns; shell commands are not parsed for writes, so that part of the rule still rests on the prompt. It does nothing in normal sessions (no `MTO_AGENT` in the environment).
+
+## Files
+
+| Path | Purpose |
+|---|---|
+| `.claude-plugin/plugin.json`, `marketplace.json` | Plugin manifest; local marketplace so `/plugin install` works |
+| `skills/orchestrate/SKILL.md` | `/team-orchestrator:orchestrate`: the human operator's console |
+| `engine/mto/store.py` | SQLite persistence (WAL, explicit transactions, audit events) |
+| `engine/mto/model.py` | Protocol constants, states, config validation, dependency graph, cycle detection |
+| `engine/mto/gateway.py` | Cross-team message gateway: tokens, routing policy, inboxes |
+| `engine/mto/workflow.py` | Team lifecycle, deliverable versioning, issues, revisions, revalidation, limits, escalations |
+| `engine/mto/runner.py` | Wakes agents as `claude -p` processes; timeouts, crash recovery, activation limits |
+| `engine/mto/cli.py`, `engine/mto_main.py`, `bin/mto`, `bin/mto.cmd` | The `mto` command for all roles |
+| `engine/mto/prompts/{orchestrator,leader,member}.md` | Role instructions appended to each agent's system prompt |
+| `hooks/guard.py` | Tool guard for spawned agents |
+| `teams/<name>/team.json`, `TEAM.md` | Team library: reusable team definitions, their full instructions, and the skills in `teams/<name>/skills/` that every agent of the team receives (`planning`, `design`, `backend`, `mobile`, `qa`, `security`, `devops` so far). `teams/_shared/skills/` holds skills several teams share; the orchestrator always gets `adhd-reporting` from there. A member's own `skills` may point into another team's folder (Mobile's architect uses `../backend/skills/postgres.md`). |
+| `engine/mto/secretscan.py` | Credential patterns shared by the submit check and the guard |
+| `engine/mto/plugins.py` | Finds the plugins a team needs and how its headless agents can load them |
+| `templates/workflow.example.json` | 4-team example: architecture → backend ∥ frontend → QA |
+| `templates/smoke-test.json` | 2-team Haiku workflow for a first live run |
+| `tests/` | Scenario, runner, CLI and guard tests |
+
+## Setup and activation
+
+Requirements: Python 3.9+ (standard library only) and a signed-in Claude Code CLI.
+
+1. Install the plugin. In a Claude Code session:
+   ```
+   /plugin marketplace add <path-to>/team-orchestrator
+   /plugin install team-orchestrator@team-orchestrator-local
+   ```
+   Or, for one CLI session: `claude --plugin-dir <path-to>/team-orchestrator`.
+2. Make sure the headless CLI is signed in: run `claude` in a terminal once and sign in. If `claude` is not on PATH, set `runtime.claude_bin` in the config or the `MTO_CLAUDE_BIN` environment variable.
+3. In your project, run `/team-orchestrator:orchestrate` and describe your teams, or write `team-workflow.json` from the example.
+4. `mto init --config team-workflow.json`, then `mto run`.
+
+### Config reference
+
+| Key | Meaning |
+|---|---|
+| `workflow.objective` | The overall goal given to the orchestrator |
+| `teams[].use` | Load a team from the library (`teams/<name>/team.json`); other keys in the entry override it, e.g. `{"use": "planning", "model": "haiku"}`. `instructions` and `skills` in the entry are added to the library team's, and `leader` fields are merged one by one. |
+| `instructions_file`, `skills` | On a team, leader, member or the orchestrator. Paths are relative to the config file (or `${MTO_PLUGIN}/...`); a skill can be a `.md` file or a folder with `SKILL.md`. `init` copies the text into the workflow, so later edits to the files don't change a running workflow. Team instructions and team skills go to the leader and every member; agent skills only to that agent. |
+| `teams[].plugins` | Claude Code plugins the team's agents need, by name, e.g. `["ui-ux-pro-max", "antislop"]`. `init` resolves each one: already enabled for headless runs; found on disk (the plugin cache, or plugins the desktop app syncs from claude.ai, which headless runs otherwise skip) and passed with `--plugin-dir` to that team's agents only; or missing. Agents are told which is which. |
+| `members[].level` | `senior`, `mid` or `junior` (default `mid`). A junior's task must name a senior member or the leader as `--reviewer`; any task with a reviewer goes to `in_review` when its owner marks it done, and only the reviewer or the leader can finish it or send it back. |
+| `teams[].write_scope` | File patterns (relative to the workspace, `fnmatch`) the team's agents may edit; the guard refuses edits elsewhere. QA uses it to stay independent of the code it tests. Widening it in the project config is the explicit authorization. |
+| `teams[].issue_categories`, `teams[].issue_fields` | Allowed `--category` values for the team's `report-issue`, and keys its `--details` JSON must fill. With `issue_fields`, evidence is required too. Severity `informational` never blocks the reporter. |
+| `teams[].release_gate` | The deliverable must carry `outcome`. `true` means QA's names (PASS, PASS_WITH_WARNINGS, FAIL, BLOCKED); an object `{"clean": [...], "warnings": [...], "failing": [...]}` sets the team's own (Security uses SECURE_WITHIN_TESTED_SCOPE, SECURE_WITH_WARNINGS, VULNERABILITIES_FOUND and BLOCKED). A clean outcome is refused while an issue the team reported is open, a warnings outcome while a high or critical one is, and `finalize` is refused while the approved outcome is a failing one. Teams that depend on a release-gate team stay PENDING while its approved outcome is failing; the workflow turns BLOCKED, the orchestrator gets a `release_gate_failed` notice, and `mto report` says which team is held. The rules are also rendered into the team's prompt. |
+| `teams[].required_fields` | Deliverable fields that must be non-empty, for example Security's `tested_scope` and `unverified_areas`. The submit is refused without them. |
+| `teams[].escalate_critical` | A `critical` issue from this team opens an escalation (`critical_finding`) at once: the user gets a BLOCKER, the orchestrator keeps the ISSUE_REPORT and keeps working, and `finalize` is refused until the user runs `mto resolve ESC-n --action acknowledge`. The finding stays open; `retry` and `dismiss` are refused for it. |
+| `teams[].network_scope` | Hosts, `*.` wildcards and CIDR ranges the team's shell commands may reach, plus loopback. The guard refuses a command that names any other host, a scanner (nmap, nikto, sqlmap, ffuf, hydra, nc and so on) that names no target, and ssh, scp and sftp. Package hosts such as github.com and pypi.org are allowed for non-scanner commands. `[]` means loopback only. A project override replaces the list, which is how the user authorizes a target. A tripwire for common tools, not a sandbox. |
+| `teams[].secret_scan` | `true` refuses a submission whose deliverable or handed-over files contain a credential, and the guard refuses Edit and Write text containing one. Messages name the kind and the place, never the value. Heuristics for common formats (`engine/mto/secretscan.py`), not a replacement for a real scanner; shell output and heredoc writes are not scanned. |
+| `teams[].shell_deny` | Shell commands the guard refuses for the team's agents: names of built-in rule sets (`exploitation_limits`: `sqlmap` dump, shell, file and password options; `production_deploy`: mutating `kubectl`, `helm`, `terraform`, cloud CLI commands against prod, `gh workflow run` for prod, merge and release creation, pushes to main, master, production or release branches, force pushes, package and app publishing) or your own regular expressions. A tripwire for common tools, not a sandbox: keep production credentials away from agents. |
+| `runtime.plugin_dirs` | `{"<plugin name>": "<folder>"}` to point at a plugin explicitly; wins over the search. |
+| `teams[].depends_on` | Teams that must be approved first. Cycles are rejected at init. |
+| `teams[].acceptance_criteria` | Become AC-1, AC-2, ...; each needs `met: true` plus evidence before approval |
+| `teams[].leader`, `teams[].members` | `id`, `specialty`, optional `instructions`, optional `model` |
+| `parallel_groups` | Lists of independent teams allowed to run at the same time. Default is one team at a time. |
+| `runtime` | `claude_bin`, `workspace`, `permission_mode`, `allowed_tools`, `extra_args` |
+| `limits` | `max_revision_cycles` 3, `max_review_rounds` 3, `max_clarifications` 2, `max_task_delegations` 3, `max_members_per_team` 8, `max_parallel_agents` 3, `max_activations_per_agent` 40, `max_agent_failures` 2, `agent_timeout_minutes` 30, `team_timeout_minutes` 480 |
+
+### CLI by role
+
+| Role | Commands |
+|---|---|
+| Human (no token) | `init`, `run [--once] [--max-parallel N]`, `status`, `report`, `log`, `resolve ESC-n --action retry\|dismiss\|abort\|acknowledge` (`acknowledge` only for a critical finding), `deliverable` |
+| Orchestrator | `inbox`, `plan`, `assign`, `validate`, `approve`, `reject`, `decide-issue`, `request-revision`, `finalize`, `deliverable`, `status`, `send` |
+| Leader | `inbox`, `review-upstream`, `task add\|list\|update\|reassign`, `context add\|show`, `propose`, `proposals`, `complete-work`, `submit`, `report-issue`, `add-evidence`, `start-revision`, `deliverable`, `send` |
+| Member | `inbox`, `task list\|update`, `context add\|show`, `propose`, `proposals`, `deliverable` (own team and approved upstream), `send` (own team only) |
+
+`mto inbox --recent N` re-reads already-read messages, so an agent restarted without its conversation can rebuild its position from stored state.
+
+## Protocol
+
+Every message carries `message_id, workflow_id, task_id, sender_team, sender_role, sender_agent, recipient_team, recipient_role, recipient_agent, message_type, referenced_deliverable_id, deliverable_version, priority, context, evidence, requested_action, timestamp, status`. Cross-team messages carry deliverables, decisions, constraints and evidence, never conversation history. Engine notices use the extra type `SYSTEM_NOTICE` (workflow start, ready to finalize, issue resolved).
+
+**Deliverables** (`DLV-<team>`, versions 1, 2, ...) must contain: objective, completed_work, decisions, assumptions, dependencies, known_limitations, risks, verification_results, outstanding_issues, next_team_instructions, acceptance_criteria_results, internal_review (at least one member reviewer when the team has members), optional contributors. Versions after the first need `revision_reason` and `changed_sections`; requested revisions need `resolves_issues`. The engine records `based_on` (the upstream versions the team reviewed). A deliverable's `artifacts` (files relative to the project folder) are copied into `.mto/artifacts/DLV-<team>/v<N>/` with a SHA-256 on submit, so each version keeps the files it handed over; read them with `mto artifact --team <id> --path <file> [--version <n>]`. Old versions are never overwritten. Their status moves through `submitted → under_validation → approved | rejected → superseded | stale`.
+
+**Three separate events:** `complete-work` (team completion, enters INTERNAL_REVIEW), `submit` (deliverable submission), `approve` (deliverable approval, orchestrator only).
+
+**States.** Workflow: INITIALIZING, PLANNING, RUNNING, WAITING_FOR_TEAM, REVIEWING, BLOCKED, REVISION_PENDING, REVALIDATING, COMPLETED, FAILED (derived from team, issue and escalation state after every change). Team: PENDING, ACTIVE, INTERNAL_REVIEW, SUBMITTED, UNDER_VALIDATION, BLOCKED, REVISION_REQUESTED, REVISING, APPROVED, COMPLETED.
+
+## Approval and safeguards
+
+Approval is refused unless: every field is present, every acceptance criterion is met with evidence, the internal review passed, no critical outstanding issue remains, the deliverable is built on the currently approved upstream versions, no upstream team is mid-revision, and the team has no unresolved blocking issue of its own.
+
+| Safeguard | Mechanism |
+|---|---|
+| Revision limit | `max_revision_cycles` per team; the next request escalates instead |
+| Review limit | Every refused submission or rejection counts; at `max_review_rounds` the team is blocked and escalated |
+| Duplicate issues | Fingerprint of targets, category and normalized summary; a rejected issue reopens only with new evidence |
+| Circular dependencies | Rejected at `init`, with the cycle named |
+| Infinite delegation | `max_task_delegations` per task; `max_activations_per_agent` per agent |
+| Spawning limits | `max_members_per_team`, `max_parallel_agents`; agents start only when they have mail |
+| Task ownership | Only the owner or leader updates a task; only the leader assigns |
+| Timeouts | Agent runs are killed after `agent_timeout_minutes`; teams over `team_timeout_minutes` raise a BLOCKER |
+| Failure recovery | State is in SQLite; a restarted runner resumes interrupted agents with `--resume` and a recovery prompt |
+| Escalation | Stops automatic retries, keeps every version, issue history and piece of evidence, notifies orchestrator and human, and waits for `mto resolve`. Retry grants one more round. Nothing is ever auto-approved. |
+
+Independent reasoning is enforced where it can be: `mto propose` / `mto proposals` hide teammates' proposals from a member until it files its own.
+
+## Tests
+
+```bash
+cd tests && python -m unittest -v
+```
+
+| File | Covers |
+|---|---|
+| `test_scenarios.py` | The 9 required scenarios (17 tests), against the real engine and gateway |
+| `test_runner.py` | Runner with scripted agents in real subprocesses using the CLI and env tokens: full run, hung-agent kill and resume, runner crash recovery, failure escalation; launcher command; CLI identity |
+| `test_guard.py` | Hook rules and exit codes |
+| `test_team_library.py` | Library teams, instruction and skill inlining, prompt rendering, per-version artifact snapshots |
+| `test_review.py` | Senior review of junior tasks: required reviewer, in_review until approved, send-back |
+| `test_plugins.py` | Plugin resolution (including a manifest name that differs from the settings key), `--plugin-dir` for the requiring team only, availability stated in prompts |
+| `test_security_gate.py` | Security's own outcome names, required `tested_scope` and `unverified_areas`, held DevOps, critical findings escalated and acknowledged, the authorized network scope including bypass attempts, exploitation limits, launcher env and prompt rules |
+| `test_devops_gate.py` | A failed QA outcome holds the delivery team and blocks the workflow; secrets in deliverables, files and writes; production commands refused and staging allowed; rules reach only that team |
+| `test_qa_gate.py` | Defect fields, categories and evidence; informational never blocks; release outcome rules and finalize; write scope in the guard and launcher; rules rendered into prompts |
+| `test_report.py` | The orchestrator always gets adhd-reporting; `mto report` opens with progress and one next action, escalations first |
+
+`fake_agent.py` stands in for `claude -p`: it acts only through `mto` with its environment token, so runner tests exercise the real process, identity and routing path without model calls.
+
+## Known runtime limitations
+
+- **Same OS user.** All agents run as the same OS user. The gateway, role checks, disabled tools and guard hook enforce the rules for agents working through their tools. They are not a sandbox against an agent that deliberately obfuscates shell commands (the guard matches patterns). For hard isolation, run teams under separate OS users or containers.
+- **Shared workspace.** Teams edit the same project folder, so one team can see another team's files. Code is not a message channel, but the rule against hiding notes for another team in files is enforced by prompts only.
+- **Members read approved upstream deliverables** directly (`mto deliverable`). These are read-only documents the orchestrator already released to their team, not messages.
+- **Agents act only when woken.** Each activation is one headless turn. Long tasks are bounded by `agent_timeout_minutes`, and every activation costs usage.
+- **`--session-id` then `--resume`** in `-p` mode is not explicitly documented. The runner sets the session id itself and also stores the id returned in the JSON result. If a resume fails with "No conversation found", it starts a fresh session and the agent recovers from stored state.
+- **Live LLM run not yet executed here.** The bundled CLI was not signed in for headless use, so the end-to-end check with real models is pending. The real binary was verified to accept every flag the runner builds. To run it yourself after signing in: copy `templates/smoke-test.json` into an empty folder, then run `mto init --config smoke-test.json` and `mto run`.
