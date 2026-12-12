@@ -162,7 +162,9 @@ Requirements: Python 3.9+ (standard library only) and a signed-in Claude Code CL
 | `teams[].leader`, `teams[].members` | `id`, `specialty`, optional `instructions`, optional `model` |
 | `parallel_groups` | Lists of independent teams allowed to run at the same time. Default is one team at a time. |
 | `runtime` | `claude_bin`, `workspace`, `permission_mode`, `allowed_tools`, `extra_args` |
-| `limits` | `max_revision_cycles` 3, `max_review_rounds` 3, `max_clarifications` 2, `max_task_delegations` 3, `max_members_per_team` 8, `max_parallel_agents` 3, `max_activations_per_agent` 40, `max_agent_failures` 2, `agent_timeout_minutes` 30, `team_timeout_minutes` 480 |
+| `limits` | `max_revision_cycles` 3, `max_review_rounds` 3, `max_discussion_messages` 10, `max_clarifications` 2, `max_task_delegations` 3, `max_members_per_team` 8, `max_parallel_agents` 3, `max_activations_per_agent` 40, `max_agent_failures` 2, `agent_timeout_minutes` 30, `team_timeout_minutes` 480 |
+| `required_gates` | Top-level list of team ids (for example `["qa", "security"]`) the project cannot release without. Each must exist and have a `release_gate`, every `production_release` team must depend on them, and `finalize` is refused unless each has an approved clean or warnings outcome. |
+| `teams[].production_release` | Marks the team that releases to production (DevOps). The config is rejected unless it comes after every `required_gates` team. |
 
 ### CLI by role
 
@@ -185,9 +187,25 @@ Every message carries `message_id, workflow_id, task_id, sender_team, sender_rol
 
 **States.** Workflow: INITIALIZING, PLANNING, RUNNING, WAITING_FOR_TEAM, REVIEWING, BLOCKED, REVISION_PENDING, REVALIDATING, COMPLETED, FAILED (derived from team, issue and escalation state after every change). Team: PENDING, ACTIVE, INTERNAL_REVIEW, SUBMITTED, UNDER_VALIDATION, BLOCKED, REVISION_REQUESTED, REVISING, APPROVED, COMPLETED.
 
+## Global execution rules
+
+Nine rules apply to every team. This is where each lives, and whether code or a prompt holds it.
+
+| Rule | Held by | Enforced in code? |
+|---|---|---|
+| 1. Hierarchy: leader owns the deliverable and reviews every member's work; seniors review juniors | Only the leader submits. A member's own `done` does not count: `complete-work` is refused until the leader or the task's reviewer approved every member task. A junior's task needs a senior or the leader as reviewer | Yes |
+| 2. Communication: free inside a team, never across teams, orchestrator holds the history | Gateway routing policy, disabled native messaging tools, the `messages` and `events` tables | Yes |
+| 3. Deliverable contents: ID, team, version, status, requirement IDs, summary, output, evidence, tests, assumptions, limitations, dependencies, known issues | ID, team, version and status are set by the engine. `requirement_ids`, `summary`, `completed_work`, `acceptance_criteria_results` (evidence), `verification_results`, `assumptions`, `known_limitations`, `dependencies` and `outstanding_issues` are required fields. Versions are immutable and artifacts are snapshotted per version | Yes |
+| 4. Revisions: issue, validation, routing, only affected agents, new version, reporter verifies, state updated | The issue loop (`report-issue`, `decide-issue`, REVISION_REQUEST, `review-upstream --resolves`). In a revision `task add` refuses an agent the revision does not name unless `--because` gives a reason, which is logged | Yes |
+| 5. Completion stages | `mto status` and `mto report` show the stage of each team: NOT_STARTED, IN_PROGRESS, IMPLEMENTATION_COMPLETED, SUBMITTED_FOR_REVIEW, REVIEWING, REVISION_REQUIRED, REJECTED, APPROVED, BLOCKED. Only the orchestrator approves | Yes |
+| 6. Quality and evidence | Every criterion needs evidence, every test entry names its command or is `not_run` with a reason (and a matching limitation), a fix is verified by its reporter. The engine cannot tell whether a stated result is true; QA, Security and the Technical Lead check by running things | Partly |
+| 7. Resources: explicit ownership, no duplicates, no conflicting edits, parallel only when dependencies permit | Task owner is required, duplicate open tasks are refused, file claims are exclusive, `parallel_groups` are checked against dependencies, the Technical Lead's allocation limits who gets work. Whether the agent count is sensible is a judgment | Mostly |
+| 8. Failure and loop prevention | Revision, review-round and discussion limits, duplicate-issue fingerprints, cycle detection at `init`, escalation, state in SQLite, targeted invalidation instead of restarts | Yes |
+| 9. Final approval | Only the orchestrator finalizes. The Technical Lead's review gates every approval and its final assessment is required. `required_gates` makes QA and Security mandatory and orders the production release team after them | Yes, given the project's `required_gates` |
+
 ## Approval and safeguards
 
-Approval is refused unless: every field is present, every acceptance criterion is met with evidence, the internal review passed, no critical outstanding issue remains, the deliverable is built on the currently approved upstream versions, no upstream team is mid-revision, and the team has no unresolved blocking issue of its own.
+Approval is refused unless: every field is present (including `summary`, `requirement_ids`, and test entries that name their command or say `not_run` with a reason), every acceptance criterion is met with evidence, the internal review passed, no critical outstanding issue remains, the deliverable is built on the currently approved upstream versions, no upstream team is mid-revision, and the team has no unresolved blocking issue of its own.
 
 | Safeguard | Mechanism |
 |---|---|
@@ -198,6 +216,8 @@ Approval is refused unless: every field is present, every acceptance criterion i
 | Infinite delegation | `max_task_delegations` per task; `max_activations_per_agent` per agent |
 | Spawning limits | `max_members_per_team`, `max_parallel_agents`; agents start only when they have mail |
 | Task ownership | Only the owner or leader updates a task; only the leader assigns |
+| Endless discussion | `max_discussion_messages` per pair of agents and task (task send-backs count); the next message is refused and the agents take it to the leader with a BLOCKER |
+| Conflicting edits | `task add --path` claims files; overlapping claims by different agents are refused across all teams, and the guard refuses an Edit or Write on a file another agent's open task claims. Duplicate open tasks in a team are refused |
 | Timeouts | Agent runs are killed after `agent_timeout_minutes`; teams over `team_timeout_minutes` raise a BLOCKER |
 | Failure recovery | State is in SQLite; a restarted runner resumes interrupted agents with `--resume` and a recovery prompt |
 | Escalation | Stops automatic retries, keeps every version, issue history and piece of evidence, notifies orchestrator and human, and waits for `mto resolve`. Retry grants one more round. Nothing is ever auto-approved. |
@@ -219,6 +239,7 @@ cd tests && python -m unittest -v
 | `test_review.py` | Senior review of junior tasks: required reviewer, in_review until approved, send-back |
 | `test_plugins.py` | Plugin resolution (including a manifest name that differs from the settings key), `--plugin-dir` for the requiring team only, availability stated in prompts |
 | `test_security_gate.py` | Security's own outcome names, required `tested_scope` and `unverified_areas`, held DevOps, critical findings escalated and acknowledged, the authorized network scope including bypass attempts, exploitation limits, launcher env and prompt rules |
+| `test_governance.py` | The global rules: deliverable summary, requirement IDs and test entries, leader review of every member task, discussion limit, file claims (engine and guard), affected-agents-only revisions, completion stages, mandatory gates |
 | `test_oversight.py` | The oversight team: config rules, starting beside every team, reading unapproved work, the clearance gate on approval (missing, failing, per-version), required review notes, dimensions and reasons, allocation and its enforcement on task owners, the final assessment (order, open issues, failing outcome, staleness), and issues against any team through the normal loop |
 | `test_devops_gate.py` | A failed QA outcome holds the delivery team and blocks the workflow; secrets in deliverables, files and writes; production commands refused and staging allowed; rules reach only that team |
 | `test_qa_gate.py` | Defect fields, categories and evidence; informational never blocks; release outcome rules and finalize; write scope in the guard and launcher; rules rendered into prompts |

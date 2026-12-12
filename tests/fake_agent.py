@@ -59,11 +59,14 @@ def leader(me, messages, recovering):
             ctx = mto("context", "show")
             criteria = json.loads(ctx["criteria"]["value"])
             members = json.loads(ctx["members"]["value"])
+            mto("task", "update", m["task_id"], "--status", "done", "--note", "read the change and ran its tests")
             mto("complete-work")
             mto("submit", "--file", write_json({
-                "objective": f"{me['team']} objective", "completed_work": ["built"],
+                "objective": f"{me['team']} objective", "summary": f"{me['team']} built and verified",
+                "requirement_ids": ["REQ-1"], "completed_work": ["built"],
                 "decisions": [], "assumptions": [], "dependencies": [], "known_limitations": [], "risks": [],
-                "verification_results": [{"check": "tests", "result": "pass"}], "outstanding_issues": [],
+                "verification_results": [{"check": "tests", "command": "pytest -q", "result": "pass"}],
+                "outstanding_issues": [],
                 "next_team_instructions": "use it",
                 "acceptance_criteria_results": {c: {"met": True, "evidence": "tests pass"} for c in criteria},
                 "internal_review": {"reviewers": members[:1], "passed": True, "summary": "reviewed"},

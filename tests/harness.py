@@ -62,10 +62,12 @@ class Harness:
     def content(self, tid, **extra):
         members = self.g.members(tid)
         body = {
-            "objective": f"{tid} objective", "completed_work": ["implemented"],
+            "objective": f"{tid} objective", "summary": f"{tid} built and verified",
+            "requirement_ids": ["REQ-1"], "completed_work": ["implemented"],
             "decisions": [{"decision": "use REST", "reasoning": "simple"}], "assumptions": [],
             "dependencies": self.g.deps[tid], "known_limitations": [], "risks": [],
-            "verification_results": [{"check": "unit tests", "result": "pass"}], "outstanding_issues": [],
+            "verification_results": [{"check": "unit tests", "command": "pytest -q", "result": "pass"}],
+            "outstanding_issues": [],
             "next_team_instructions": "consume the API",
             "acceptance_criteria_results": {c["id"]: {"met": True, "evidence": "tests pass"}
                                             for c in self.g.criteria(tid)},
@@ -85,6 +87,7 @@ class Harness:
         owner = (self.g.members(tid) or [self.g.leader(tid)])[0]
         task = self.e.task_add(self.lead(tid), self.wf, "build", owner)
         self.e.task_update(self.who(owner), self.wf, task, "done", "built and tested")
+        self.e.task_update(self.lead(tid), self.wf, task, "done", "read the change and ran its tests")
 
     def deliver(self, tid, **extra):
         self.work(tid)

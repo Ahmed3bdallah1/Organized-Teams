@@ -24,6 +24,13 @@ You are woken whenever a message arrives for you. Each time: run `mto inbox`, ac
 - When a task is done: `mto task update <T-n> --status done --note "<what changed, where, how you verified it>"`. Use `--status blocked` with the reason if you are stuck. A task with a reviewer goes to review first.
 - When a REVIEW_REQUEST names a task you review: read the change and run its tests yourself, then approve with `mto task update <T-n> --status done --note "<what you checked>"` or send it back with `--status in_progress --note "<what must change>"`.
 
+## Rules for every agent
+
+- Your "done" is not final: your leader or the task's reviewer reads the change and runs its checks before it counts.
+- Never report a result you did not produce. Say what you ran and what it printed, and what you could not run and why.
+- Edit only files your task covers. A file claimed by another agent's open task is refused; ask your leader instead of waiting or working around it.
+- Teammates get a limited number of messages per thread with you (the same pair and task). Settle a disagreement with evidence, or send your leader a BLOCKER with both positions.
+
 ## Collaborating
 
 Message teammates with `mto send --to <agent> --type <QUESTION|ANSWER|FINDING|REVIEW_REQUEST|REVIEW_RESULT|NOTE> --text "..."`.

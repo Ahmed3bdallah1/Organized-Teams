@@ -41,15 +41,23 @@ def gate_outcomes(team):
     return gate if isinstance(gate, dict) else DEFAULT_GATE if gate else None
 
 DELIVERABLE_FIELDS = (
-    "objective", "completed_work", "decisions", "assumptions", "dependencies",
+    "objective", "summary", "requirement_ids", "completed_work", "decisions", "assumptions", "dependencies",
     "known_limitations", "risks", "verification_results", "outstanding_issues",
     "next_team_instructions", "acceptance_criteria_results", "internal_review",
 )
-NON_EMPTY_FIELDS = ("objective", "completed_work", "verification_results")
+NON_EMPTY_FIELDS = ("objective", "summary", "requirement_ids", "completed_work", "verification_results")
+
+# The completion vocabulary of the global rules, per team state.
+STAGES = {
+    "PENDING": "NOT_STARTED", "ACTIVE": "IN_PROGRESS", "INTERNAL_REVIEW": "IMPLEMENTATION_COMPLETED",
+    "SUBMITTED": "SUBMITTED_FOR_REVIEW", "UNDER_VALIDATION": "REVIEWING", "REVISION_REQUESTED": "REVISION_REQUIRED",
+    "REVISING": "REVISION_REQUIRED", "BLOCKED": "BLOCKED", "APPROVED": "APPROVED", "COMPLETED": "APPROVED",
+}
 
 DEFAULT_LIMITS = {
     "max_revision_cycles": 3,
     "max_review_rounds": 3,
+    "max_discussion_messages": 10,
     "max_clarifications": 2,
     "max_task_delegations": 3,
     "max_members_per_team": 8,
@@ -227,6 +235,7 @@ class Graph:
         if cycle:
             raise MtoError("config: circular dependency " + " -> ".join(cycle))
         self.order = self._topo()
+        self._check_policy(config)
         self.parallel_groups = [set(g) for g in config.get("parallel_groups") or []]
         for group in self.parallel_groups:
             unknown = group - self.teams.keys()
@@ -236,6 +245,20 @@ class Graph:
                 for b in group:
                     if a != b and a in self.upstream(b):
                         raise MtoError(f"config: {a} and {b} are dependent and cannot run in parallel")
+
+    def _check_policy(self, config):
+        """required_gates: verification teams the project cannot release without; production_release teams follow them."""
+        self.required_gates = list(config.get("required_gates") or [])
+        for gate in self.required_gates:
+            if gate not in self.teams:
+                raise MtoError(f"config: required_gates names unknown team {gate}")
+            if not gate_outcomes(self.teams[gate]):
+                raise MtoError(f"config: required_gates names {gate}, which has no release_gate")
+        for tid, team in self.teams.items():
+            late = [g for g in self.required_gates if g != tid and g not in self.upstream(tid)]
+            if team.get("production_release") and late:
+                raise MtoError(f"config: production release team {tid} must come after required gates {late}: "
+                               "add them to its depends_on")
 
     def _check_oversight(self):
         names = [t for t, team in self.teams.items() if team.get("oversight")]

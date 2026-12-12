@@ -149,6 +149,19 @@ class TeamLibrary(unittest.TestCase):
         self.assertNotIn("### Skill: security\n", prompt["security_auditor"])
         self.assertIn("loopback", prompt["security_auditor"])
 
+    def test_a_project_can_make_qa_and_security_mandatory_before_the_production_release_team(self):
+        folder = tempfile.mkdtemp()
+        names = ("planning", "design", "backend", "mobile", "qa", "security", "devops")
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": folder, "LOCALAPPDATA": folder}):
+            cfg = load_config(config_file(folder, {"workflow": {"objective": "x"}, "required_gates": ["qa", "security"],
+                                                   "teams": [{"use": n} for n in names]}))
+            self.assertEqual(Graph(cfg).required_gates, ["qa", "security"])
+            self.assertTrue(cfg["teams"][6]["production_release"])
+            skipped = load_config(config_file(folder, {"workflow": {"objective": "x"}, "required_gates": ["qa", "security"],
+                                                       "teams": [{"use": n} for n in names if n not in ("security", "devops")]}))
+        with self.assertRaisesRegex(MtoError, "required_gates names unknown team security"):
+            Graph(skipped)
+
     def test_technical_lead_oversees_every_other_team(self):
         folder = tempfile.mkdtemp()
         names = ("planning", "design", "backend", "mobile", "qa", "security", "devops", "technical_lead")

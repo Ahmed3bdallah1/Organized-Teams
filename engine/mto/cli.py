@@ -72,6 +72,8 @@ def build_parser():
     s.add_argument("--owner", required=True)
     s.add_argument("--description", default="")
     s.add_argument("--reviewer", help="teammate who must approve the task before it counts as done")
+    s.add_argument("--path", action="append", default=[], help="file or glob this task will change; repeat per path")
+    s.add_argument("--because", help="why an agent a revision does not name is needed")
     task.add_parser("list")
     s = task.add_parser("update")
     s.add_argument("task_id")
@@ -226,7 +228,7 @@ def report_markdown(engine, wf):
     """Built to be acted on at a glance: progress and the next action first, details after."""
     st = engine.status(wf)
     approved = [t for t in st["teams"] if t["approved_version"]]
-    working = [f"{t['team']} ({t['state']})" for t in st["teams"] if not t["approved_version"]]
+    working = [f"{t['team']} ({t['stage']})" for t in st["teams"] if not t["approved_version"]]
     escalations = [e for e in st["escalations"] if e["status"] == "open"]
     open_issues = [i for i in st["issues"] if i["status"] not in ("resolved", "rejected")]
     lines = [f"# {st['objective']}", "",
@@ -242,13 +244,13 @@ def report_markdown(engine, wf):
     final = st["final_delivery"]
     if final:
         lines += ["## Final summary", "", _plain(final["summary"]), ""]
-    lines += ["## Teams", "", "| Team | State | Approved | Tasks done |", "|---|---|---|---|"]
+    lines += ["## Teams", "", "| Team | Stage | Approved | Tasks done |", "|---|---|---|---|"]
     for t in st["teams"]:
         version = "-"
         if t["approved_version"]:
             outcome = engine.approved(wf, t["team"])["content"].get("outcome")
             version = f"v{t['approved_version']}" + (f" {outcome}" if outcome else "")
-        lines.append(f"| {t['team']} | {t['state']} | {version} | {t['tasks_done']} |")
+        lines.append(f"| {t['team']} | {t['stage']} | {version} | {t['tasks_done']} |")
     lines.append("")
     if open_issues:
         lines += ["## Open issues", ""] + [
@@ -313,7 +315,8 @@ def dispatch(args, engine, store, home):
                                      priority=args.priority, action=args.action)}
     if args.cmd == "task":
         if args.task_cmd == "add":
-            return {"task_id": e.task_add(actor, wf, args.title, args.owner, args.description, args.reviewer)}
+            return {"task_id": e.task_add(actor, wf, args.title, args.owner, args.description, args.reviewer,
+                                          paths=args.path, because=args.because)}
         if args.task_cmd == "list":
             return e.task_list(actor, wf)
         if args.task_cmd == "update":

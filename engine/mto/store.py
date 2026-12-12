@@ -70,7 +70,7 @@ CREATE TABLE IF NOT EXISTS counters(
 JSON_COLS = {
     "config", "assignment", "revalidation", "context", "evidence", "content", "based_on",
     "changed_sections", "resolves_issues", "artifacts", "targets", "pending_targets", "responsible",
-    "sections", "history", "notes", "details", "data", "final_delivery", "reasons",
+    "sections", "history", "notes", "details", "data", "final_delivery", "reasons", "paths",
 }
 
 
@@ -102,7 +102,8 @@ class Store:
         self.db.execute("PRAGMA busy_timeout=30000")
         self.db.executescript(SCHEMA)
         for table, column in (("deliverables", "artifacts TEXT DEFAULT '[]'"), ("tasks", "reviewer TEXT"),
-                              ("issues", "details TEXT DEFAULT '{}'")):
+                              ("issues", "details TEXT DEFAULT '{}'"), ("tasks", "reviewed_by TEXT"),
+                              ("tasks", "paths TEXT DEFAULT '[]'")):
             try:  # added after the first release; existing databases get the column here
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
             except sqlite3.OperationalError:

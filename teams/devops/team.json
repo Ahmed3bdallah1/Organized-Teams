@@ -12,6 +12,7 @@
     "../_shared/skills/agent-efficiency.md"
   ],
   "plugins": ["superpowers", "antislop"],
+  "production_release": true,
   "secret_scan": true,
   "shell_deny": ["production_deploy"],
   "acceptance_criteria": [

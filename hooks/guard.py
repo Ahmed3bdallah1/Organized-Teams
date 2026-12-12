@@ -94,6 +94,33 @@ def _outside_scope(env, event, args):
     return None
 
 
+def _claimed_by_other(env, event, args):
+    """A file another agent's open task claims stays theirs until that task is done. Never blocks on a read failure."""
+    try:
+        import sqlite3
+        import pathlib
+        db = pathlib.Path(env.get("MTO_HOME", ".mto")).resolve() / "state.db"
+        if not db.is_file():
+            return None
+        root = os.path.abspath(event.get("cwd") or os.getcwd())
+        target = args.get("file_path") or args.get("notebook_path") or ""
+        rel = os.path.relpath(os.path.abspath(os.path.join(root, target)), root).replace("\\", "/")
+        con = sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True, timeout=2)
+        try:
+            rows = con.execute("SELECT task_id, owner, paths FROM tasks WHERE workflow_id=? AND status!='done' "
+                               "AND owner!=? AND paths!='[]'", (env.get("MTO_WORKFLOW"), env["MTO_AGENT"])).fetchall()
+        finally:
+            con.close()
+        for task_id, owner, paths in rows:
+            for pattern in json.loads(paths):
+                if fnmatch.fnmatchcase(rel, pattern.replace("\\", "/").removeprefix("./")):
+                    return (f"{rel} is claimed by {owner}'s open task {task_id} ({pattern}); wait until it is done, "
+                            "or ask your leader to split the work so each file has one owner at a time")
+    except Exception:  # coordination aid: a missing or busy state file must not stop work
+        return None
+    return None
+
+
 def _in_scope(host, scope):
     host = host.strip("[]").lower()
     try:
@@ -208,6 +235,10 @@ def check(env, event):
         outside = _outside_scope(env, event, args)
         if outside:
             return outside
+    if tool in EDIT_TOOLS:
+        claimed = _claimed_by_other(env, event, args)
+        if claimed:
+            return claimed
     if tool in EDIT_TOOLS and env.get("MTO_SECRET_SCAN"):
         return _written_secret(args)
     return None

@@ -4,6 +4,7 @@ All rules here are enforced in code. Agents reach them only through the CLI, whi
 identifies the caller by token, so an agent cannot approve its own work, skip its
 leader, or start before its upstream teams are approved.
 """
+import fnmatch
 import functools
 import hashlib
 import re
@@ -15,7 +16,7 @@ from pathlib import Path
 from .gateway import Gateway
 from . import secretscan
 from .model import (
-    DELIVERABLE_FIELDS, IN_REVISION, NON_EMPTY_FIELDS, ORCHESTRATOR, SETTLED, SEVERITIES, gate_outcomes,
+    DELIVERABLE_FIELDS, IN_REVISION, NON_EMPTY_FIELDS, ORCHESTRATOR, SETTLED, SEVERITIES, STAGES, gate_outcomes,
     SYSTEM, SYSTEM_NOTICE, USER, Graph, GatewayDenied, MtoError,
 )
 from .store import dumps, now
@@ -357,8 +358,26 @@ class Engine:
     def send(self, actor, wf, to, mtype, context=None, evidence=None, task_id=None,
              priority="normal", action=None):
         with self.s.tx():
-            return self.gw.deliver(wf, actor, self.gw.resolve(wf, to), mtype, task_id=task_id,
+            recipient = self.gw.resolve(wf, to)
+            if (mtype in ("QUESTION", "ANSWER", "FINDING", "NOTE", "REVIEW_REQUEST", "REVIEW_RESULT")
+                    and actor.role in ("leader", "member") and recipient.team == actor.team):
+                self._limit_discussion(wf, actor.agent_id, recipient.agent_id, task_id)
+            return self.gw.deliver(wf, actor, recipient, mtype, task_id=task_id,
                                    priority=priority, context=context, evidence=evidence, action=action)
+
+    def _limit_discussion(self, wf, a, b, task_id):
+        """Two agents get max_discussion_messages per thread (their pair and task); then it goes to the leader."""
+        limit = self.graph(wf).limits["max_discussion_messages"]
+        kinds = ("QUESTION", "ANSWER", "FINDING", "NOTE", "REVIEW_REQUEST", "REVIEW_RESULT")
+        used = self.s.one(
+            f"SELECT COUNT(*) AS n FROM messages WHERE workflow_id=? AND message_type IN ({','.join('?' * len(kinds))}) "
+            "AND ((sender_agent=? AND recipient_agent=?) OR (sender_agent=? AND recipient_agent=?)) AND task_id IS ?",
+            (wf, *kinds, a, b, b, a, task_id))["n"]
+        if used >= limit:
+            raise MtoError(f"discussion limit reached: {a} and {b} have exchanged {used} messages"
+                           + (f" about {task_id}" if task_id else "") + ". Stop here: settle it with evidence "
+                           "(tests, measurements, specs), or send your leader a BLOCKER stating the disagreement "
+                           "and both positions.")
 
     @op
     def inbox(self, actor, wf, peek=False, recent=0):
@@ -391,7 +410,7 @@ class Engine:
             raise MtoError(f"a junior's task is reviewed by a senior member or the leader, not {reviewer}")
 
     @op
-    def task_add(self, actor, wf, title, owner, description="", reviewer=None):
+    def task_add(self, actor, wf, title, owner, description="", reviewer=None, paths=None, because=None):
         self._require(actor, "leader")
         with self.s.tx():
             team = self.team(wf, actor.team)
@@ -410,13 +429,27 @@ class Engine:
                 raise MtoError(f"{owner} is not allocated to {actor.team} (allocated: {', '.join(allocated) or 'none'}); "
                                "ask the orchestrator to request an allocation change from the technical lead")
             self._check_reviewer(wf, actor.team, owner, reviewer)
+            paths = [p for p in (paths or []) if str(p).strip()]
+            self._claim_conflicts(wf, owner, paths)
+            wording = " ".join(title.lower().split())
+            for open_task in self.s.all("SELECT task_id, title FROM tasks WHERE workflow_id=? AND team_id=? "
+                                        "AND status!='done'", (wf, actor.team)):
+                if " ".join(open_task["title"].lower().split()) == wording:
+                    raise MtoError(f"duplicate of {open_task['task_id']}: update that task instead of adding another")
+            affected = self._affected_agents(wf, actor.team) if team["state"] in IN_REVISION else None
+            outside = affected is not None and owner not in (*affected, graph.leader(actor.team))
+            if outside and not (because or "").strip():
+                raise MtoError(f"{owner} is not affected by this revision (affected: {', '.join(sorted(affected))}). "
+                               "Wake only the affected agents, or pass --because with the reason this agent is needed")
             if team["state"] == "REVISION_REQUESTED":
                 self._set_team(wf, actor.team, "REVISING")
             tid = self.s.next_id(wf, "task", "T")
             self.s.insert("tasks", workflow_id=wf, task_id=tid, team_id=actor.team, title=title,
                           description=description, owner=owner, reviewer=reviewer, status="todo",
-                          created_by=actor.agent_id,
+                          paths=paths, created_by=actor.agent_id,
                           created_at=now(), updated_at=now())
+            if outside:
+                self.s.event(wf, actor.agent_id, "task_added_outside_affected", task=tid, owner=owner, because=because)
             self.s.event(wf, actor.agent_id, "task_added", task=tid, owner=owner)
             if owner != actor.agent_id:
                 self.gw.deliver(wf, actor, self.gw.resolve(wf, owner), "TASK_UPDATE", task_id=tid,
@@ -445,10 +478,14 @@ class Engine:
             if reviewing and (task["status"] != "in_review" or status not in ("done", "in_progress")):
                 raise MtoError(f"as reviewer you approve (done) or send back (in_progress) {task_id} "
                                "only while it is in review")
+            if reviewing and status == "in_progress":
+                self._limit_discussion(wf, actor.agent_id, task["owner"], task_id)
             if status == "done" and task["reviewer"] and actor.agent_id == task["owner"] != leader:
                 status = "in_review"
             notes = task["notes"] + ([{"by": actor.agent_id, "at": now(), "note": note}] if note else [])
-            self.s.update("tasks", {"workflow_id": wf, "task_id": task_id}, status=status, notes=notes)
+            reviewed_by = actor.agent_id if status == "done" and actor.agent_id != task["owner"] else None
+            self.s.update("tasks", {"workflow_id": wf, "task_id": task_id}, status=status, notes=notes,
+                          reviewed_by=reviewed_by)
             self.s.event(wf, actor.agent_id, "task_updated", task=task_id, status=status)
             if status == "in_review":
                 self.gw.deliver(wf, actor, self.gw.resolve(wf, task["reviewer"]), "REVIEW_REQUEST",
@@ -459,6 +496,44 @@ class Engine:
             elif actor.role == "member" and status in ("done", "blocked"):
                 self.gw.deliver(wf, actor, self.gw.resolve(wf, actor.team), "TASK_UPDATE", task_id=task_id,
                                 context={"title": task["title"], "status": status, "note": note})
+
+    def _claim_conflicts(self, wf, owner, paths, skip=None):
+        """One agent per file at a time: a path another agent's open task claims cannot be claimed again."""
+        def overlap(a, b):
+            a, b = a.replace("\\", "/").removeprefix("./"), b.replace("\\", "/").removeprefix("./")
+            return fnmatch.fnmatchcase(a, b) or fnmatch.fnmatchcase(b, a)
+        for other in self.s.all("SELECT task_id, team_id, owner, paths FROM tasks WHERE workflow_id=? "
+                                "AND status!='done'", (wf,)):
+            if other["task_id"] == skip or other["owner"] == owner:
+                continue
+            for mine in paths or []:
+                for theirs in other["paths"] or []:
+                    if overlap(mine, theirs):
+                        raise MtoError(f"paths overlap with {other['task_id']} (owned by {other['owner']} in "
+                                       f"{other['team_id']}): {mine} and {theirs}. Wait until it is done, or split the "
+                                       "work so each file has one owner at a time.")
+
+    def _responsible(self, wf, issue, tid, deliverable):
+        """The agents a revision names: those listed, or the contributors of the affected sections."""
+        graph = self.graph(wf)
+        responsible = [a for a in issue["responsible"] if a in [graph.leader(tid), *graph.members(tid)]]
+        contributors = deliverable["content"].get("contributors") or {}
+        if not responsible and issue["sections"] and isinstance(contributors, dict):
+            responsible = sorted({a for s in issue["sections"] for a in contributors.get(s, [])})
+        return responsible
+
+    def _affected_agents(self, wf, tid):
+        """Agents the open revision names, or None when any open revision names nobody (then nobody is excluded)."""
+        deliverable = self.approved(wf, tid) or self._deliverables(wf, tid)[-1]
+        affected = set()
+        for issue in self.s.all("SELECT * FROM issues WHERE workflow_id=? AND status='accepted'", (wf,)):
+            if issue["pending_targets"][:1] != [tid]:
+                continue
+            named = self._responsible(wf, issue, tid, deliverable)
+            if not named:
+                return None
+            affected |= set(named)
+        return affected or None
 
     @op
     def task_reassign(self, actor, wf, task_id, owner):
@@ -471,8 +546,9 @@ class Engine:
             if owner not in [self.graph(wf).leader(actor.team), *self.graph(wf).members(actor.team)]:
                 raise MtoError(f"{owner} is not in team {actor.team}")
             self._check_reviewer(wf, actor.team, owner, task["reviewer"])
+            self._claim_conflicts(wf, owner, task["paths"], skip=task_id)
             self.s.update("tasks", {"workflow_id": wf, "task_id": task_id}, owner=owner,
-                          delegations=task["delegations"] + 1, status="todo")
+                          delegations=task["delegations"] + 1, status="todo", reviewed_by=None)
             self.s.event(wf, actor.agent_id, "task_reassigned", task=task_id, owner=owner)
             if owner != actor.agent_id:
                 self.gw.deliver(wf, actor, self.gw.resolve(wf, owner), "TASK_UPDATE", task_id=task_id,
@@ -676,6 +752,13 @@ class Engine:
                                     (wf, actor.team))
             if open_tasks:
                 raise MtoError("open tasks: " + ", ".join(t["task_id"] for t in open_tasks))
+            unreviewed = self.s.all("SELECT task_id, owner FROM tasks WHERE workflow_id=? AND team_id=? "
+                                    "AND status='done' AND owner!=? AND reviewed_by IS NULL",
+                                    (wf, actor.team, self.graph(wf).leader(actor.team)))
+            if unreviewed:
+                raise MtoError("tasks not reviewed: " + ", ".join(f"{t['task_id']} ({t['owner']})" for t in unreviewed)
+                               + ". The leader or a reviewer approves each member's task after reading the work and "
+                               "running its checks: `mto task update <id> --status done --note \"<what you checked>\"`")
             _, problems = self._based_on(wf, actor.team)
             if problems:
                 raise MtoError("; ".join(problems))
@@ -692,6 +775,10 @@ class Engine:
         if missing:
             problems.append("missing fields: " + ", ".join(missing))
         problems += [f"{f} must not be empty" for f in NON_EMPTY_FIELDS if f in content and not content[f]]
+        ids = content.get("requirement_ids")
+        if ids and (not isinstance(ids, list) or not all(isinstance(i, str) and i.strip() for i in ids)):
+            problems.append("requirement_ids must be a list of requirement IDs")
+        problems += self._verification_problems(content)
         results = content.get("acceptance_criteria_results")
         results = results if isinstance(results, dict) else {}
         for crit in graph.criteria(tid):
@@ -737,6 +824,30 @@ class Engine:
         graph = self.graph(wf)
         problems += [f"{t}'s approved outcome is {self.approved(wf, t)['content']['outcome']}; its defects must be "
                      "fixed and re-verified first" for t in graph.order if self._failed_gate(wf, graph, t)]
+        return problems
+
+    @staticmethod
+    def _verification_problems(content):
+        """Each test entry says how its result was produced, or why nothing ran, so a claim is never just a word."""
+        entries = content.get("verification_results")
+        if not isinstance(entries, list):
+            return []
+        problems, skipped = [], False
+        for i, entry in enumerate(entries):
+            at = f"verification_results[{i}]"
+            if not isinstance(entry, dict):
+                problems.append(f"{at} must be an object with check, result and command")
+                continue
+            if not str(entry.get("check") or "").strip():
+                problems.append(f"{at} needs a check name")
+            if entry.get("result") == "not_run":
+                skipped = True
+                if not str(entry.get("reason") or "").strip():
+                    problems.append(f"{at} was not run: give the reason (the missing tool or environment)")
+            elif not str(entry.get("command") or "").strip():
+                problems.append(f"{at} must name the command that produced the result")
+        if skipped and not content.get("known_limitations"):
+            problems.append("known_limitations must record what was not run and why")
         return problems
 
     def _outcome_problems(self, wf, tid, content):
@@ -1159,10 +1270,7 @@ class Engine:
             return
         d = self.approved(wf, tid) or self._deliverables(wf, tid)[-1]
         sections = issue["sections"]
-        responsible = [a for a in issue["responsible"] if a in [graph.leader(tid), *graph.members(tid)]]
-        contributors = d["content"].get("contributors") or {}
-        if not responsible and sections and isinstance(contributors, dict):
-            responsible = sorted({a for s in sections for a in contributors.get(s, [])})
+        responsible = self._responsible(wf, issue, tid, d)
         self.s.update("teams", {"workflow_id": wf, "team_id": tid}, revision_cycles=team["revision_cycles"] + 1)
         self._set_team(wf, tid, "REVISION_REQUESTED")
         self.gw.deliver(
@@ -1243,6 +1351,10 @@ class Engine:
             if self.s.one("SELECT COUNT(*) AS n FROM escalations WHERE workflow_id=? AND status='open'", (wf,))["n"]:
                 problems.append("open escalations")
             graph = self.graph(wf)
+            for tid in graph.required_gates:
+                gate, d = gate_outcomes(graph.teams[tid]), self.approved(wf, tid)
+                if not d or d["content"].get("outcome") not in gate["clean"] + gate["warnings"]:
+                    problems.append(f"required gate {tid} has not passed")
             for tid in graph.order:
                 gate = gate_outcomes(graph.teams[tid])
                 d = self.approved(wf, tid) if gate else None
@@ -1397,7 +1509,10 @@ class Engine:
         for tid, row in sorted(self._teams(wf).items(), key=lambda kv: self.graph(wf).order.index(kv[0])):
             approved = self.approved(wf, tid)
             tasks = self.s.all("SELECT status FROM tasks WHERE workflow_id=? AND team_id=?", (wf, tid))
-            teams.append({"team": tid, "state": row["state"], "blocked_reason": row["blocked_reason"],
+            latest = (self._deliverables(wf, tid) or [None])[-1]
+            stage = "REJECTED" if row["state"] == "ACTIVE" and latest and latest["status"] == "rejected" \
+                else STAGES[row["state"]]
+            teams.append({"team": tid, "state": row["state"], "stage": stage, "blocked_reason": row["blocked_reason"],
                           "approved_version": approved["version"] if approved else None,
                           "review_rounds": row["review_rounds"], "revision_cycles": row["revision_cycles"],
                           "revalidation_pending": [f"{e['team']} v{e['version']}" for e in row["revalidation"]],

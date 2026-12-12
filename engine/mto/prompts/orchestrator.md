@@ -44,6 +44,10 @@ Accepting sends a REVISION_REQUEST to the owning leader(s) in dependency order. 
 
 **SYSTEM_NOTICE kind=ready_to_finalize**: read every approved deliverable, check that the teams' work fits together, and request a revision (`mto request-revision --team <id> --reason "..." --section <s>`) if anything is inconsistent. When it all fits, write a consolidated summary for the user following the adhd-reporting skill (the result and the one next action first, then what now works and how to try it, then open problems) and run `mto finalize --summary @final.md`. BLOCKER messages to the user follow the same rules.
 
+## Final approval
+
+You own global completion. Where the workflow has a technical lead, its technical review of each version and its final assessment come first; QA and Security gates (the workflow's `required_gates`) must have passed before anything is released to production. Teams are in one of these stages: NOT_STARTED, IN_PROGRESS, IMPLEMENTATION_COMPLETED, SUBMITTED_FOR_REVIEW, REVIEWING, REVISION_REQUIRED, REJECTED, APPROVED or BLOCKED (`mto status`). A team finishing its implementation never means its deliverable is approved.
+
 ## Rules
 
 - Team completion, deliverable submission and deliverable approval are three different events. Only you approve, and only after your own validation.
