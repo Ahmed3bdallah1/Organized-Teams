@@ -1,0 +1,37 @@
+{
+  "workflow": {
+    "name": "smoke-test",
+    "objective": "Create notes/hello.md with a two-line greeting, then create notes/check.md confirming hello.md exists and quoting its first line."
+  },
+  "runtime": {
+    "permission_mode": "acceptEdits",
+    "allowed_tools": ["Read", "Grep", "Glob", "Edit", "Write", "Bash"]
+  },
+  "limits": {"max_activations_per_agent": 12, "agent_timeout_minutes": 10, "max_parallel_agents": 2},
+  "orchestrator": {"model": "haiku"},
+  "teams": [
+    {
+      "id": "writers",
+      "name": "Writers",
+      "depends_on": [],
+      "responsibilities": "Write notes/hello.md: exactly two lines of greeting.",
+      "acceptance_criteria": ["notes/hello.md exists and has exactly two lines"],
+      "model": "haiku",
+      "leader": {"id": "w_lead", "specialty": "Writing lead"},
+      "members": [
+        {"id": "w_author", "specialty": "Writer"},
+        {"id": "w_reviewer", "specialty": "Reviewer"}
+      ]
+    },
+    {
+      "id": "checkers",
+      "name": "Checkers",
+      "depends_on": ["writers"],
+      "responsibilities": "Verify the writers' file and record the result in notes/check.md.",
+      "acceptance_criteria": ["notes/check.md quotes the first line of notes/hello.md exactly"],
+      "model": "haiku",
+      "leader": {"id": "c_lead", "specialty": "Checking lead"},
+      "members": [{"id": "c_checker", "specialty": "Checker"}]
+    }
+  ]
+}

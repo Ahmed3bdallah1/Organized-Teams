@@ -1,0 +1,7 @@
+{
+  "name": "team-orchestrator",
+  "version": "0.1.0",
+  "description": "Hierarchical multi-team agent orchestration: one main orchestrator, team leaders and specialist agents, with an enforced cross-team message gateway, versioned deliverables, revision loops and persistent workflow state.",
+  "license": "MIT",
+  "keywords": ["agents", "orchestration", "multi-agent", "teams", "workflow"]
+}

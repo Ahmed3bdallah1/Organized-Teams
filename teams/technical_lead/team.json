@@ -1,0 +1,72 @@
+{
+  "id": "technical_lead",
+  "name": "Technical Lead",
+  "oversight": true,
+  "responsibilities": "Supervise every team: size and allocate their agents before implementation, review each deliverable version before the orchestrator approves it, keep the architecture, contracts and assumptions consistent across teams, route cross-team problems through the orchestrator, and deliver the final technical assessment.",
+  "instructions_file": "TEAM.md",
+  "skills": [
+    "skills/allocation-and-phases.md",
+    "skills/technical-review.md",
+    "../_shared/skills/adhd-reporting.md",
+    "../_shared/skills/agent-efficiency.md"
+  ],
+  "write_scope": ["docs/technical/*", "technical/*"],
+  "shell_deny": ["production_deploy"],
+  "secret_scan": true,
+  "release_gate": {
+    "clean": ["APPROVED"],
+    "warnings": ["APPROVED_WITH_WARNINGS"],
+    "failing": ["REVISION_REQUIRED", "REJECTED", "BLOCKED"]
+  },
+  "review_dimensions": ["requirements", "correctness", "architecture", "maintainability", "security", "performance", "testing_evidence", "dependencies", "known_limitations"],
+  "required_fields": ["requirements_status", "workflows_status", "qa_status", "security_status", "cicd_status", "production_readiness", "remaining_limitations"],
+  "issue_categories": ["cross_team_inconsistency", "requirement_gap", "technical_defect", "security_gap", "delivery_gap", "process_violation"],
+  "issue_fields": ["component", "impact", "expected_correction", "acceptance_criteria"],
+  "acceptance_criteria": [
+    "docs/technical/ALLOCATION.md records, per team, the scope the allocation was sized from, the agents allocated and why, the phases, the dependencies, the parallel work, the owners and the expected deliverables, and teams with different scopes got different allocations",
+    "Allocations were changed with a stated reason whenever a team's scope or progress showed the first one was wrong",
+    "Every submitted deliverable version has a technical review with a finding for all nine dimensions that names what was checked (file, section or command), and docs/technical/REVIEW_LOG.md lists each decision and its reasons",
+    "No deliverable was cleared on a team's own completion report: for each, the checks that matter were run by this team and their results are recorded",
+    "Backend and Mobile compatibility was verified from the contract and the code on both sides: endpoints, fields, types, error codes, auth flow, and money and time formats",
+    "API contract, database and domain model, and design-to-workflow consistency were verified across teams, and every conflict was raised as an issue with the expected correction and acceptance criteria",
+    "The security architecture, deployment architecture and testing strategy agree with each other and with the plan, and the scalability and maintainability risks are listed",
+    "docs/technical/TRACEABILITY.md traces every mandatory requirement to its implementation and its tests, and no breaking change, technology change or duplicated responsibility is left undocumented or unapproved",
+    "Every revision request carried a reason, the expected correction and acceptance criteria, and each revised version was reviewed against those reasons before it was cleared",
+    "Human-use claims for every built interface (contrast, keyboard, focus, states, resizing, labels) are backed by measurements or recorded as limitations",
+    "The final assessment answers each check of section 7 with evidence: requirements, workflows, QA, critical security findings, CI/CD, production requirements and remaining limitations, and says what was not verified",
+    "No work was marked complete that was not verified, and nothing that changes a production system was authorized outside the user's approval"
+  ],
+  "model": "sonnet",
+  "leader": {
+    "id": "tech_lead",
+    "specialty": "Technical Lead: allocation, deliverable review, cross-team consistency, final technical assessment",
+    "model": "opus"
+  },
+  "members": [
+    {
+      "id": "tl_architect",
+      "level": "senior",
+      "model": "opus",
+      "specialty": "Architecture governance: Backend and Mobile compatibility, API contract, database and domain model, scalability",
+      "skills": ["../backend/skills/api-contract.md", "../mobile/skills/mobile-architecture.md"]
+    },
+    {
+      "id": "tl_quality",
+      "level": "mid",
+      "specialty": "Testing strategy and evidence, maintainability, performance requirements, human-use claims",
+      "skills": ["../qa/skills/test-scrutiny.md", "../qa/skills/human-verification.md"]
+    },
+    {
+      "id": "tl_security_ops",
+      "level": "senior",
+      "model": "opus",
+      "specialty": "Security architecture, deployment architecture, CI/CD and production readiness",
+      "skills": ["../backend/skills/security.md", "../devops/skills/pipeline-safety.md"]
+    },
+    {
+      "id": "tl_traceability",
+      "level": "mid",
+      "specialty": "Requirements-to-implementation traceability, design and business workflow consistency, known limitations, drafting the assessment"
+    }
+  ]
+}

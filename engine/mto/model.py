@@ -1,0 +1,300 @@
+"""Protocol constants, workflow configuration and the team dependency graph."""
+import copy
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import plugins
+
+PLUGIN_ROOT = Path(__file__).resolve().parents[2]
+TEAM_LIBRARY = PLUGIN_ROOT / "teams"
+SHARED_SKILLS = TEAM_LIBRARY / "_shared" / "skills"
+
+WORKFLOW_STATES = (
+    "INITIALIZING", "PLANNING", "RUNNING", "WAITING_FOR_TEAM", "REVIEWING",
+    "BLOCKED", "REVISION_PENDING", "REVALIDATING", "COMPLETED", "FAILED",
+)
+TEAM_STATES = (
+    "PENDING", "ACTIVE", "INTERNAL_REVIEW", "SUBMITTED", "UNDER_VALIDATION",
+    "BLOCKED", "REVISION_REQUESTED", "REVISING", "APPROVED", "COMPLETED",
+)
+SETTLED = ("APPROVED", "COMPLETED")
+IN_REVISION = ("REVISION_REQUESTED", "REVISING")
+
+CROSS_TEAM_TYPES = (
+    "TEAM_ASSIGNMENT", "TEAM_STATUS", "HANDOFF", "ISSUE_REPORT", "REVISION_REQUEST",
+    "REVISION_SUBMITTED", "APPROVAL", "REJECTION", "BLOCKER", "FINAL_DELIVERY",
+)
+INTERNAL_TYPES = (
+    "NOTE", "QUESTION", "ANSWER", "FINDING", "REVIEW_REQUEST", "REVIEW_RESULT",
+    "ISSUE_REPORT", "BLOCKER", "TASK_UPDATE", "REVISION_REQUEST",
+)
+SYSTEM_NOTICE = "SYSTEM_NOTICE"
+PRIORITIES = ("low", "normal", "high", "critical")
+SEVERITIES = ("informational", "low", "medium", "high", "critical")
+DEFAULT_GATE = {"clean": ["PASS"], "warnings": ["PASS_WITH_WARNINGS"], "failing": ["FAIL", "BLOCKED"]}
+
+
+def gate_outcomes(team):
+    """A team's release-gate outcome names grouped as clean, warnings and failing, or None without a gate."""
+    gate = team.get("release_gate")
+    return gate if isinstance(gate, dict) else DEFAULT_GATE if gate else None
+
+DELIVERABLE_FIELDS = (
+    "objective", "completed_work", "decisions", "assumptions", "dependencies",
+    "known_limitations", "risks", "verification_results", "outstanding_issues",
+    "next_team_instructions", "acceptance_criteria_results", "internal_review",
+)
+NON_EMPTY_FIELDS = ("objective", "completed_work", "verification_results")
+
+DEFAULT_LIMITS = {
+    "max_revision_cycles": 3,
+    "max_review_rounds": 3,
+    "max_clarifications": 2,
+    "max_task_delegations": 3,
+    "max_members_per_team": 8,
+    "max_parallel_agents": 3,
+    "max_activations_per_agent": 40,
+    "max_agent_failures": 2,
+    "agent_timeout_minutes": 30,
+    "team_timeout_minutes": 480,
+}
+RESERVED_IDS = {"orchestrator", "user", "system"}
+
+
+class MtoError(Exception):
+    """A request the engine refuses. The message says why."""
+
+
+class GatewayDenied(MtoError):
+    """A message route the communication policy forbids."""
+
+
+@dataclass(frozen=True)
+class Identity:
+    agent_id: str
+    team: str
+    role: str  # orchestrator | leader | member | user | system
+
+
+ORCHESTRATOR = Identity("orchestrator", "orchestrator", "orchestrator")
+USER = Identity("user", "user", "user")
+SYSTEM = Identity("system", "system", "system")
+
+
+def _resolve(value, base):
+    path = Path(str(value).replace("${MTO_PLUGIN}", str(PLUGIN_ROOT)))
+    return path if path.is_absolute() else base / path
+
+
+def _read(path):
+    if not path.is_file():
+        raise MtoError(f"config: file not found: {path}")
+    return path.read_text(encoding="utf-8")
+
+
+def _inline(entity, base):
+    """Replace instructions_file and skill paths with their text, in place."""
+    if "instructions_file" in entity:
+        text = _read(_resolve(entity.pop("instructions_file"), base))
+        entity["instructions"] = "\n\n".join(t for t in (entity.get("instructions"), text) if t)
+    skills = []
+    for skill in entity.get("skills") or []:
+        if isinstance(skill, dict) and "text" in skill:
+            skills.append(skill)
+            continue
+        path = _resolve(skill["path"] if isinstance(skill, dict) else skill, base)
+        if path.is_dir():
+            path = path / "SKILL.md"
+        name = path.parent.name if path.name == "SKILL.md" else path.stem
+        skills.append({"name": name, "text": _read(path)})
+    if skills:
+        entity["skills"] = skills
+
+
+def inline_config(config, base):
+    """Expand library teams and inline every referenced file, so later edits never change a running workflow."""
+    config = copy.deepcopy(config)
+    base = Path(base).resolve()
+    runtime = config.setdefault("runtime", {})
+    runtime["workspace"] = str(_resolve(runtime.get("workspace") or ".", base).resolve())
+    orchestrator = config.setdefault("orchestrator", {})
+    _inline(orchestrator, base)
+    skills = orchestrator.get("skills") or []
+    if all(s["name"] != "adhd-reporting" for s in skills):  # everything the human reads follows these rules
+        orchestrator["skills"] = [{"name": "adhd-reporting", "text": _read(SHARED_SKILLS / "adhd-reporting.md")},
+                                  *skills]
+    teams = []
+    for entry in config.get("teams") or []:
+        team = {}
+        if "use" in entry:
+            library = TEAM_LIBRARY / entry["use"] / "team.json"
+            if not library.is_file():
+                raise MtoError(f"config: no team {entry['use']!r} in the team library ({TEAM_LIBRARY})")
+            team = json.loads(library.read_text(encoding="utf-8"))
+            for part in [team, team.get("leader") or {}, *(team.get("members") or [])]:
+                _inline(part, library.parent)
+        overrides = {k: v for k, v in entry.items() if k != "use"}
+        for part in [overrides, overrides.get("leader") or {}, *(overrides.get("members") or [])]:
+            _inline(part, base)
+        merged = {**team, **overrides}
+        # A project entry adds to a library team's knowledge instead of replacing it.
+        if "instructions" in team and "instructions" in overrides:
+            merged["instructions"] = f"{team['instructions']}\n\n{overrides['instructions']}"
+        if "skills" in team and "skills" in overrides:
+            merged["skills"] = team["skills"] + overrides["skills"]
+        if "leader" in team and "leader" in overrides:
+            merged["leader"] = {**team["leader"], **overrides["leader"]}
+        teams.append(merged)
+    config["teams"] = teams
+    needed = list(dict.fromkeys(p for t in teams for p in t.get("plugins") or []))
+    if needed:
+        runtime["plugins"] = plugins.resolve(needed, runtime.get("plugin_dirs"))
+    return config
+
+
+def load_config(path):
+    path = Path(path).resolve()
+    return inline_config(json.loads(path.read_text(encoding="utf-8")), path.parent)
+
+
+def _find_cycle(deps):
+    state, stack = {}, []
+
+    def visit(node):
+        state[node] = "open"
+        stack.append(node)
+        for nxt in deps[node]:
+            if state.get(nxt) == "open":
+                return stack[stack.index(nxt):] + [nxt]
+            if nxt not in state:
+                found = visit(nxt)
+                if found:
+                    return found
+        stack.pop()
+        state[node] = "done"
+        return None
+
+    for node in deps:
+        if node not in state:
+            found = visit(node)
+            if found:
+                return found
+    return None
+
+
+class Graph:
+    """Validated workflow configuration plus dependency queries."""
+
+    def __init__(self, config):
+        self.config = config
+        self.limits = {**DEFAULT_LIMITS, **config.get("limits", {})}
+        teams = config.get("teams") or []
+        if not teams:
+            raise MtoError("config: at least one team is required")
+        self.teams = {}
+        seen_agents = set(RESERVED_IDS)
+        for team in teams:
+            tid = team.get("id")
+            if not tid or tid in self.teams or tid in RESERVED_IDS:
+                raise MtoError(f"config: missing, duplicate or reserved team id {tid!r}")
+            leader = (team.get("leader") or {}).get("id")
+            if not leader:
+                raise MtoError(f"config: team {tid} has no leader id")
+            gate = team.get("release_gate")
+            if isinstance(gate, dict) and not all(
+                    isinstance(gate.get(k), list) and all(isinstance(n, str) for n in gate[k]) and (k != "clean" or gate[k])
+                    for k in DEFAULT_GATE):
+                raise MtoError(f"config: team {tid} release_gate needs lists of outcome names: clean, warnings, failing")
+            members = team.get("members") or []
+            if len(members) > self.limits["max_members_per_team"]:
+                raise MtoError(f"config: team {tid} exceeds max_members_per_team")
+            for agent in [leader, *(m.get("id") for m in members)]:
+                if not agent or agent in seen_agents:
+                    raise MtoError(f"config: missing, duplicate or reserved agent id {agent!r}")
+                seen_agents.add(agent)
+            self.teams[tid] = team
+        self.order_in_config = [t["id"] for t in teams]
+        self.deps = {}
+        for tid, team in self.teams.items():
+            deps = list(team.get("depends_on") or [])
+            for dep in deps:
+                if dep not in self.teams:
+                    raise MtoError(f"config: team {tid} depends on unknown team {dep}")
+            self.deps[tid] = deps
+        self._check_oversight()
+        cycle = _find_cycle(self.deps)
+        if cycle:
+            raise MtoError("config: circular dependency " + " -> ".join(cycle))
+        self.order = self._topo()
+        self.parallel_groups = [set(g) for g in config.get("parallel_groups") or []]
+        for group in self.parallel_groups:
+            unknown = group - self.teams.keys()
+            if unknown:
+                raise MtoError(f"config: parallel group names unknown teams {sorted(unknown)}")
+            for a in group:
+                for b in group:
+                    if a != b and a in self.upstream(b):
+                        raise MtoError(f"config: {a} and {b} are dependent and cannot run in parallel")
+
+    def _check_oversight(self):
+        names = [t for t, team in self.teams.items() if team.get("oversight")]
+        if len(names) > 1:
+            raise MtoError(f"config: only one oversight team is allowed, found {names}")
+        self.oversight = names[0] if names else None
+        if self.oversight:
+            if self.deps[self.oversight]:
+                raise MtoError(f"config: oversight team {self.oversight} cannot have depends_on; it starts with the workflow")
+            if any(self.oversight in deps for deps in self.deps.values()):
+                raise MtoError(f"config: nothing may depend on the oversight team {self.oversight}")
+            if not gate_outcomes(self.teams[self.oversight]):
+                raise MtoError(f"config: oversight team {self.oversight} needs a release_gate: its decisions and outcome names")
+
+    def _topo(self):
+        done, order = set(), []
+        while len(order) < len(self.teams):
+            for tid in self.order_in_config:
+                if tid not in done and all(d in done for d in self.deps[tid]):
+                    done.add(tid)
+                    order.append(tid)
+                    break
+        return order
+
+    def upstream(self, tid):
+        """All teams tid depends on, directly or transitively; the oversight team reviews every other team."""
+        if tid == self.oversight:
+            return set(self.teams) - {tid}
+        out, todo = set(), list(self.deps[tid])
+        while todo:
+            dep = todo.pop()
+            if dep not in out:
+                out.add(dep)
+                todo.extend(self.deps[dep])
+        return out
+
+    def dependents(self, tid):
+        return [t for t in self.order if tid in self.deps[t]]
+
+    def basis(self, tid):
+        """The teams whose approved work tid must have reviewed and built on."""
+        return [t for t in self.order if t != tid] if tid == self.oversight else self.deps[tid]
+
+    def consumers(self, tid):
+        """Teams that go stale when tid's approved work changes: its dependents and the oversight team."""
+        extra = [self.oversight] if self.oversight and tid != self.oversight else []
+        return self.dependents(tid) + extra
+
+    def may_run_together(self, a, b):
+        return self.oversight in (a, b) or any(a in g and b in g for g in self.parallel_groups)
+
+    def leader(self, tid):
+        return self.teams[tid]["leader"]["id"]
+
+    def members(self, tid):
+        return [m["id"] for m in self.teams[tid].get("members") or []]
+
+    def criteria(self, tid):
+        return [
+            {"id": f"AC-{i}", "text": text}
+            for i, text in enumerate(self.teams[tid].get("acceptance_criteria") or [], 1)
+        ]

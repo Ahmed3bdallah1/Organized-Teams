@@ -1,0 +1,83 @@
+{
+  "workflow": {
+    "name": "example-web-app",
+    "objective": "Build a task-tracking web app with login, a REST API and a responsive UI."
+  },
+  "runtime": {
+    "claude_bin": "claude",
+    "workspace": ".",
+    "permission_mode": "acceptEdits",
+    "allowed_tools": ["Read", "Grep", "Glob", "Edit", "Write", "Bash"]
+  },
+  "limits": {
+    "max_revision_cycles": 3,
+    "max_review_rounds": 3,
+    "max_clarifications": 2,
+    "max_task_delegations": 3,
+    "max_members_per_team": 8,
+    "max_parallel_agents": 3,
+    "max_activations_per_agent": 40,
+    "max_agent_failures": 2,
+    "agent_timeout_minutes": 30,
+    "team_timeout_minutes": 480
+  },
+  "orchestrator": {
+    "model": "opus",
+    "instructions": "Prefer small, verifiable increments. Reject deliverables whose evidence is only a claim."
+  },
+  "teams": [
+    {
+      "id": "architecture",
+      "name": "Architecture",
+      "depends_on": [],
+      "responsibilities": "Data model, API contract (OpenAPI), auth design, folder structure.",
+      "acceptance_criteria": [
+        "OpenAPI spec covers every endpoint the UI needs",
+        "Auth flow documented with token lifetime and refresh rules"
+      ],
+      "model": "opus",
+      "leader": {"id": "arch_lead", "specialty": "Software architect"},
+      "members": [
+        {"id": "arch_api", "specialty": "API designer"},
+        {"id": "arch_security", "specialty": "Security reviewer", "instructions": "Threat-model every endpoint."}
+      ]
+    },
+    {
+      "id": "backend",
+      "name": "Backend",
+      "depends_on": ["architecture"],
+      "responsibilities": "Implement the API exactly as specified, with tests.",
+      "acceptance_criteria": ["All endpoints implemented and covered by passing tests"],
+      "model": "sonnet",
+      "leader": {"id": "be_lead", "specialty": "Backend lead"},
+      "members": [
+        {"id": "be_dev", "specialty": "Backend developer"},
+        {"id": "be_test", "specialty": "Backend test engineer"}
+      ]
+    },
+    {
+      "id": "frontend",
+      "name": "Frontend",
+      "depends_on": ["architecture"],
+      "responsibilities": "Responsive UI against the API contract, using a mock server until the backend lands.",
+      "acceptance_criteria": ["Every screen works at 375px and 1280px", "No console errors"],
+      "model": "sonnet",
+      "leader": {"id": "fe_lead", "specialty": "Frontend lead"},
+      "members": [
+        {"id": "fe_dev", "specialty": "Frontend developer"},
+        {"id": "fe_a11y", "specialty": "Accessibility reviewer"}
+      ]
+    },
+    {
+      "id": "qa",
+      "name": "QA",
+      "depends_on": ["backend", "frontend"],
+      "responsibilities": "End-to-end tests of the integrated app; report defects upstream through the orchestrator.",
+      "acceptance_criteria": ["E2E suite passes against the integrated app"],
+      "model": "sonnet",
+      "leader": {"id": "qa_lead", "specialty": "QA lead"},
+      "members": [{"id": "qa_e2e", "specialty": "E2E test engineer"}]
+    }
+  ],
+  "parallel_groups": [["backend", "frontend"]]
+}

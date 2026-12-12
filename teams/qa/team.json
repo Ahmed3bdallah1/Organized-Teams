@@ -1,0 +1,87 @@
+{
+  "id": "qa",
+  "name": "Testing & Quality Assurance",
+  "depends_on": ["planning", "design", "backend", "mobile"],
+  "responsibilities": "Independently verify that the whole system meets the approved plan, business rules and user journeys: run every Backend and Mobile test case and the app itself, add the missing tests, report defects with evidence, re-verify fixes, and give a release recommendation.",
+  "instructions_file": "TEAM.md",
+  "skills": [
+    "skills/qa-method.md",
+    "skills/test-scrutiny.md",
+    "skills/mobile-verification.md",
+    "skills/human-verification.md",
+    "../_shared/skills/code-comments.md",
+    "../_shared/skills/adhd-reporting.md",
+    "../_shared/skills/agent-efficiency.md"
+  ],
+  "plugins": ["superpowers", "antislop", "dart-flutter", "postman"],
+  "write_scope": ["docs/qa/*", "qa/*", "*integration_test/qa/*", "*test/qa/*"],
+  "issue_categories": ["product_defect", "test_defect", "requirement_ambiguity"],
+  "issue_fields": ["requirement_id", "priority", "environment", "steps", "expected", "actual", "impact", "next_steps"],
+  "release_gate": true,
+  "acceptance_criteria": [
+    "docs/qa/TEST_PLAN.md maps every requirement, business rule, acceptance criterion and user journey of the approved plan to scenarios with expected outcomes taken from the plan, ranked by risk",
+    "This team ran every Backend and Mobile test suite, and docs/qa/TEST_REPORT.md lists each command, environment and passed, failed and skipped counts beside the counts those teams reported, with every difference explained",
+    "The mobile app was installed as a release or profile build and every critical journey was walked end to end against the test backend, including network loss, background and resume, process death and the largest text size, with screenshots or recordings as evidence",
+    "Every item of the mobile-verification red-flag checklist is answered in TEST_REPORT.md as clean, a defect ID, or unverified with the reason",
+    "Every journey and business rule in the plan is traced to at least one integration test run against the real test backend; this team wrote the missing ones and reported every test that contradicts the plan",
+    "docs/qa/COVERAGE_MATRIX.md gives every requirement and mandatory acceptance criterion a status: verified, failed with a defect ID, or unverified with the reason",
+    "Functional, negative, boundary, edge-case, API, database behavior, navigation and cross-module tests were run with recorded results, and performance was checked against every target the plan sets",
+    "Every automatable defect had a failing test before it was reported, and docs/qa/DEFECTS.md lists every defect by its ISS id with severity, priority, status and reverification result",
+    "Inherited tests were reviewed, and each one that cannot fail for the right reason, or is skipped or retried until green, was reported as a test_defect",
+    "Every fixed defect was reverified: the original reproduction re-run, its regression test passing, the related regression set run, and side effects checked",
+    "Accessibility was verified on the running app: contrast measured with the checker, critical journeys walked with TalkBack or VoiceOver, the largest text size, and touch target sizes",
+    "The release recommendation gives the outcome with the numbers behind it (criteria verified of the total, tests run, passed and failed, defects by severity), the unverified areas and the environment limitations"
+  ],
+  "model": "sonnet",
+  "leader": {
+    "id": "qa_lead",
+    "specialty": "QA Team Leader",
+    "model": "opus"
+  },
+  "members": [
+    {
+      "id": "qa_architect",
+      "level": "senior",
+      "model": "opus",
+      "specialty": "QA Architect: test strategy and plan, the coverage matrix, risk ranking, review of inherited tests and of every defect report before it is filed"
+    },
+    {
+      "id": "qa_mobile",
+      "level": "senior",
+      "specialty": "Mobile QA Engineer: runs every Mobile test suite and the release build on emulators and devices, walks the critical journeys with disruptions, owns the red-flag checklist",
+      "skills": ["../mobile/skills/mobile-hard-topics.md"]
+    },
+    {
+      "id": "qa_backend",
+      "level": "mid",
+      "specialty": "Backend QA Engineer: runs every Backend test suite, API contract and negative tests against the running API, database behavior (constraints, idempotency, concurrency, money)",
+      "skills": ["../backend/skills/api-contract.md", "../backend/skills/correctness.md"]
+    },
+    {
+      "id": "qa_integration",
+      "level": "mid",
+      "specialty": "Integration Testing Engineer: cross-module journeys from app to API to database, integration tests traced to every journey and business rule in the plan"
+    },
+    {
+      "id": "qa_manual",
+      "level": "mid",
+      "specialty": "Manual QA Engineer: exploratory testing of the journeys, edge cases that cannot be automated, accessibility checks with screen readers and text scaling"
+    },
+    {
+      "id": "qa_automation",
+      "level": "mid",
+      "specialty": "Automation Testing Engineer: turns scenarios and every reproducible defect into failing-first automated tests under the QA folders"
+    },
+    {
+      "id": "qa_regression",
+      "level": "mid",
+      "specialty": "Regression Testing Engineer: regression sets per module, reverification of fixes, side-effect checks, the defect register's status"
+    },
+    {
+      "id": "qa_performance",
+      "level": "mid",
+      "specialty": "Performance Testing Specialist: load and latency checks against the plan's targets on a local or test environment, app startup and frame timing",
+      "skills": ["../backend/skills/api-contract.md"]
+    }
+  ]
+}

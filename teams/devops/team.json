@@ -1,0 +1,73 @@
+{
+  "id": "devops",
+  "name": "CI/CD & DevOps",
+  "depends_on": ["planning", "backend", "mobile", "qa", "security"],
+  "responsibilities": "Build and test the automated delivery pipelines, environments, release and rollback procedures and monitoring for the approved system. Deploy only to development, test and staging; production is released by the user through the pipeline's approval step.",
+  "instructions_file": "TEAM.md",
+  "skills": [
+    "skills/pipeline-safety.md",
+    "../_shared/skills/tdd-evidence.md",
+    "../_shared/skills/code-comments.md",
+    "../_shared/skills/adhd-reporting.md",
+    "../_shared/skills/agent-efficiency.md"
+  ],
+  "plugins": ["superpowers", "antislop"],
+  "secret_scan": true,
+  "shell_deny": ["production_deploy"],
+  "acceptance_criteria": [
+    "docs/devops/CICD_ARCHITECTURE.md records the delivery architecture: the platform (the existing one kept, or the new one with the reason), the branch and release model, each pipeline stage with what its gate checks, and the artifact and versioning scheme",
+    "Every gate that applies (formatting and linting, static analysis, build, tests, dependency check, secret scan, security scan) is a pipeline job with no bypass (no continue-on-error, `|| true` or allow_failure), is a required check on protected branches, and every gate left out is listed with the reason",
+    "The pipeline's test jobs run the commands Backend, Mobile and QA reported on a clean checkout, and their counts match QA's TEST_REPORT.md, or each difference is raised as an issue for the owning team",
+    "docs/devops/ENVIRONMENTS.md defines development, test, staging and production with their configuration, isolation (separate credentials, data and accounts, projects or namespaces) and promotion path, and the same built artifact is promoted rather than rebuilt",
+    "Every artifact carries a version and commit SHA with a checksum and links to its pipeline run, so any deployed version traces to a commit",
+    "The production job requires the project's approval, runs only from the protected release branch or tag, and docs/devops/RELEASE_AND_ROLLBACK.md names who authorizes it; no agent ran a production command",
+    "docs/devops/SECRETS_AND_PERMISSIONS.md lists each secret by name, purpose, environment scope, readers and rotation, with short-lived credentials where the platform supports them, and no secret value appears in the deliverable, any file or any log",
+    "Every deployment ends in a health check and a smoke test of the critical journey, and a failure marks the release failed, stops promotion and starts the documented rollback",
+    "The rollback was rehearsed in staging with its command and output recorded, and database changes follow a backward-compatible migration strategy with no destructive step or production overwrite without an approved strategy",
+    "docs/devops/MONITORING.md defines health checks, error and performance monitoring, release tracking, build-failure notifications and numeric rollback triggers taken from the plan's non-functional requirements, and lists what the platform cannot provide",
+    "docs/devops/PIPELINE_TEST_REPORT.md shows each gate passing on the good code and failing on a deliberately broken change in a throwaway copy with the failing output kept, and states plainly whether the pipeline ran on the real platform or is only configured and statically validated",
+    "If the project has a mobile app, signing keys are in the CI secret store, build numbers come from the pipeline, store uploads run only from the approved release job with a staged rollout, and each of these is marked not applicable when there is no mobile app"
+  ],
+  "model": "sonnet",
+  "leader": {
+    "id": "devops_lead",
+    "specialty": "DevOps Team Leader",
+    "model": "opus"
+  },
+  "members": [
+    {
+      "id": "devops_ci_specialist",
+      "level": "mid",
+      "specialty": "CI Pipeline Specialist: install, lint, static analysis, test, build and scan jobs; required checks; test counts that match the teams' reports"
+    },
+    {
+      "id": "devops_cd_specialist",
+      "level": "mid",
+      "specialty": "CD Pipeline Specialist: deployment workflows for development, test and staging, promotion of one artifact, deployment verification, and the production job with its approval step"
+    },
+    {
+      "id": "devops_infra_specialist",
+      "level": "senior",
+      "model": "opus",
+      "specialty": "Infrastructure Specialist: infrastructure from the approved architecture as code, environment isolation, build agents, access permissions; reviews pipeline architecture"
+    },
+    {
+      "id": "devops_release_engineer",
+      "level": "mid",
+      "specialty": "Build and Release Engineer: reproducible builds, versioning, artifact storage and traceability, release strategy, mobile signing and store delivery"
+    },
+    {
+      "id": "devops_secrets_specialist",
+      "level": "senior",
+      "model": "opus",
+      "specialty": "Environment and Secrets Specialist: environment configuration, secret storage and scoping, short-lived credentials, rotation, secret scanning, deployment credentials",
+      "skills": ["../backend/skills/security.md"]
+    },
+    {
+      "id": "devops_monitoring_specialist",
+      "level": "mid",
+      "specialty": "Monitoring and Rollback Specialist: health checks, error and performance monitoring, release tracking, notifications, rollback triggers and the rehearsed rollback",
+      "skills": ["../backend/skills/correctness.md"]
+    }
+  ]
+}

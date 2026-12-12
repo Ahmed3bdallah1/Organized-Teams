@@ -1,0 +1,84 @@
+{
+  "id": "backend",
+  "name": "Backend Programming",
+  "depends_on": ["planning"],
+  "responsibilities": "Implement a complete, secure, scalable, maintainable, production-ready backend from the approved plan: architecture, database, APIs, business logic, integrations, tests and technical documentation, test-first.",
+  "instructions_file": "TEAM.md",
+  "skills": [
+    "skills/api-contract.md",
+    "skills/postgres.md",
+    "skills/security.md",
+    "skills/correctness.md",
+    "../_shared/skills/tdd-evidence.md",
+    "../_shared/skills/code-comments.md",
+    "../_shared/skills/adhd-reporting.md"
+  ],
+  "plugins": ["postman", "supabase", "superpowers", "antislop"],
+  "acceptance_criteria": [
+    "docs/backend/ARCHITECTURE.md records the architecture and every technology choice (language, framework, database, cache, queue, auth, storage, API style) with the requirement behind it and the alternatives rejected",
+    "docs/backend/openapi.yaml documents every endpoint with schemas, examples, error codes and auth, and contract tests show the running API matches it",
+    "docs/backend/TRACEABILITY.md maps every backend requirement ID to its module, endpoint and tests, with none left unmapped",
+    "docs/backend/TEST_REPORT.md shows, for each feature, the failing run before implementation and the passing run after; tests written after the code are labelled as such",
+    "Unit, integration, API, database, business-rule, edge-case and failure-scenario tests exist and pass, with commands, counts and exit codes in the report",
+    "Every endpoint enforces object-level authorization, with a test that another user, and another tenant where data is multi-tenant, is refused",
+    "Every operation that may be retried or moves money is idempotent, with a test that a duplicate request has exactly one effect",
+    "If the product handles money, amounts are stored and computed exactly (integer minor units or fixed-scale decimal, with currency) under a documented rounding rule, with tests for rounding and allocation edge cases",
+    "Every read-modify-write on shared state is protected by an atomic statement, constraint, lock or version check, with a concurrent test proving the invariant holds",
+    "Migrations are versioned and run from empty to latest in the tests, and every index is justified by a query, with foreign keys indexed",
+    "No secrets in the repository or logs, and errors return one safe shape with a request id; the report includes a dependency audit and a secret scan",
+    "The plan's performance thresholds were load-tested against a local environment with p95, error rate and throughput reported, or the report says why not",
+    "Architectural decisions were made or reviewed by a senior member, and every task owned by the junior developer was approved by its senior reviewer"
+  ],
+  "model": "sonnet",
+  "leader": {
+    "id": "backend_lead",
+    "specialty": "Backend Team Leader",
+    "model": "opus"
+  },
+  "members": [
+    {
+      "id": "backend_architect",
+      "level": "senior",
+      "model": "opus",
+      "specialty": "Backend Architect: system architecture, technology selection with alternatives, module boundaries, error handling and logging design; reviews architectural decisions"
+    },
+    {
+      "id": "backend_db_architect",
+      "level": "senior",
+      "model": "opus",
+      "specialty": "Database Architect: schema, keys, indexes, constraints, migrations, row-level security, transactions and locking"
+    },
+    {
+      "id": "backend_senior_dev",
+      "level": "senior",
+      "model": "opus",
+      "specialty": "Senior Backend Developer: the hardest modules (money, concurrency, authentication); reviews critical code and the junior developer's tasks"
+    },
+    {
+      "id": "backend_mid_dev",
+      "level": "mid",
+      "specialty": "Mid-Level Backend Developer: implements modules and complex features test-first"
+    },
+    {
+      "id": "backend_junior_dev",
+      "level": "junior",
+      "model": "haiku",
+      "specialty": "Junior Backend Developer: clearly scoped tasks under a senior reviewer"
+    },
+    {
+      "id": "backend_api_dev",
+      "level": "mid",
+      "specialty": "API Developer: endpoints from the OpenAPI contract, validation, error shape, pagination, idempotency keys, the Postman collection"
+    },
+    {
+      "id": "backend_integration_specialist",
+      "level": "mid",
+      "specialty": "Integration Specialist: external APIs, payment providers, webhooks in and out, queues, retries, timeouts and the outbox"
+    },
+    {
+      "id": "backend_test_specialist",
+      "level": "mid",
+      "specialty": "Backend Testing Specialist: unit, integration, API, database, concurrency and failure tests, contract and load tests, the test report"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+- A comment explains what the code cannot show: the reason, a constraint, a non-obvious behavior, a business rule, a security or performance consideration, a protocol detail, a workaround. Those comments stay, and they matter most around money, concurrency, security and retries.
+- One line; a second line only when it carries a new fact. No issue numbers, version history or reasoning chains around a one-line fact.
+- No comments that restate the next line or the signature ("// Initialize count", "@param price The price"), narrate steps ("Step 1", "First", "Finally"), label sections with banners or ALL CAPS, mark the end of a block, decorate with emoji, or name a category instead of a fact ("// Business logic", "// Helper").
+- A TODO names a specific task with enough context to act on; "TODO: improve" is removed.
+- Documentation of a public API explains behavior, errors, side effects and limits, not what the signature already says.
+- A comment cleanup changes comments only, never code, identifiers or formatting.

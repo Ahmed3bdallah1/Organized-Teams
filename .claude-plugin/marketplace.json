@@ -1,0 +1,11 @@
+{
+  "name": "team-orchestrator-local",
+  "owner": {"name": "local"},
+  "plugins": [
+    {
+      "name": "team-orchestrator",
+      "source": "./",
+      "description": "Hierarchical multi-team agent orchestration with an enforced cross-team gateway."
+    }
+  ]
+}

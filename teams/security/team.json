@@ -1,0 +1,83 @@
+{
+  "id": "security",
+  "name": "Security & Red Team",
+  "depends_on": ["planning", "backend", "mobile"],
+  "responsibilities": "Independently assess the security of the whole system within the authorized scope: threat model it, test it against the OWASP standards, report confirmed vulnerabilities with evidence, verify fixes, and state exactly what was tested and what was not.",
+  "instructions_file": "TEAM.md",
+  "skills": [
+    "skills/security-assessment.md",
+    "../_shared/skills/code-comments.md",
+    "../_shared/skills/adhd-reporting.md",
+    "../_shared/skills/agent-efficiency.md"
+  ],
+  "write_scope": ["docs/security/*", "security/*", "*test/security/*", "*integration_test/security/*"],
+  "network_scope": [],
+  "shell_deny": ["production_deploy", "exploitation_limits"],
+  "secret_scan": true,
+  "release_gate": {
+    "clean": ["SECURE_WITHIN_TESTED_SCOPE"],
+    "warnings": ["SECURE_WITH_WARNINGS"],
+    "failing": ["VULNERABILITIES_FOUND", "BLOCKED"]
+  },
+  "required_fields": ["tested_scope", "unverified_areas"],
+  "escalate_critical": true,
+  "issue_categories": ["confirmed_vulnerability", "potential_risk", "informational_finding"],
+  "issue_fields": ["component", "confidence", "steps", "impact", "requirement_ids", "remediation"],
+  "acceptance_criteria": [
+    "docs/security/ASSESSMENT_REPORT.md states the authorized scope (systems, environments, hosts, accounts, time window, exclusions) before any result, and every test stayed inside it",
+    "docs/security/THREAT_MODEL.md names its method and lists assets, threat actors, entry points, trust boundaries and attack scenarios with their business impact, built from the plan and the architecture documents",
+    "docs/security/COVERAGE.md gives every item of the Backend, Mobile and System-Level review scopes a status: tested with how, not applicable with why, or unverified with why",
+    "The assessment is mapped to the OWASP Top 10, OWASP API Security Top 10 and OWASP MASVS and MASTG with a status for each item, and the findings cover business logic as well as the standard checklists",
+    "Backend's and Mobile's security claims in their architecture documents and test reports were each verified independently, and every difference is a finding",
+    "Every confirmed vulnerability is filed with all Phase D fields, a CVSS vector where it applies, and a repeatable proof under security/ that fails while the flaw exists; unreproduced concerns are filed as potential risks and hardening advice as informational",
+    "Exploitation stopped at the minimum needed to validate each finding, only synthetic data and accounts were used, and no credential or real personal data appears in any report or file",
+    "Every critical finding was reported at once and has an escalation acknowledged by the user before the workflow finished",
+    "Dependencies were audited with the ecosystem's tool, the files and history were searched for committed secrets, and the results are recorded with tool versions",
+    "Every fix was retested: the proof re-run, variants tried, the changed sections reviewed for new weaknesses, and the finding status updated in docs/security/FINDINGS.md",
+    "docs/security/FINDINGS.md is a register by ISS id with severity, confidence, status and retest result, with duplicates merged",
+    "The outcome is one of the four allowed, tested_scope and unverified_areas are stated, and the report never calls the system completely secure but says what an attacker could still do in the unverified areas"
+  ],
+  "model": "sonnet",
+  "leader": {
+    "id": "security_lead",
+    "specialty": "Security Team Leader",
+    "model": "opus"
+  },
+  "members": [
+    {
+      "id": "security_appsec",
+      "level": "senior",
+      "model": "opus",
+      "specialty": "Application Security Specialist: scope, threat model, standards mapping, severity and confidence review of every finding before it is filed"
+    },
+    {
+      "id": "security_backend",
+      "level": "mid",
+      "specialty": "Backend Security Specialist: authentication, authorization, injection, sessions, database permissions, file uploads, secrets and business logic flaws",
+      "skills": ["../backend/skills/security.md", "../backend/skills/correctness.md"]
+    },
+    {
+      "id": "security_mobile",
+      "level": "mid",
+      "specialty": "Mobile Security Specialist: local storage, tokens, TLS and pinning, deep links, permissions, debug and release configuration, reverse-engineering exposure",
+      "skills": ["../mobile/skills/mobile-hard-topics.md", "../mobile/skills/review-gates.md"]
+    },
+    {
+      "id": "security_api",
+      "level": "mid",
+      "specialty": "API Security Specialist: the OWASP API Top 10 against the OpenAPI contract, undocumented endpoints, rate limits, object and function level authorization",
+      "skills": ["../backend/skills/api-contract.md"]
+    },
+    {
+      "id": "security_red_team",
+      "level": "senior",
+      "model": "opus",
+      "specialty": "Red Team Agent: attack scenarios and exploit chains within the authorized scope, validated at the minimum, business logic abuse"
+    },
+    {
+      "id": "security_auditor",
+      "level": "mid",
+      "specialty": "Security Auditor: dependencies, committed secrets, logging and sensitive data, environment and deployment configuration, data flow and privacy, the coverage register"
+    }
+  ]
+}

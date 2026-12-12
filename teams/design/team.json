@@ -1,0 +1,58 @@
+{
+  "id": "design",
+  "name": "UI/UX Design",
+  "depends_on": ["planning"],
+  "responsibilities": "Turn the approved project plan into a complete, consistent, working, production-quality user interface in the project's existing technology: design system, screens, components, interactions and every UI state, verified end to end.",
+  "instructions_file": "TEAM.md",
+  "skills": ["skills/design-direction.md", "skills/anti-slop-ui.md"],
+  "plugins": ["ui-ux-pro-max", "antislop"],
+  "acceptance_criteria": [
+    "Every screen the plan's workflows need is implemented in the project's existing stack, and docs/design/SCREEN_INVENTORY.md maps each screen to its route, its states and its requirement IDs, listing any plan screen not built with the reason",
+    "docs/design/DESIGN_SYSTEM.md opens with the Design Read line and dials, and defines color, type, spacing, radius, elevation, icon and breakpoint tokens, each major choice with a one-line reason; components use the tokens, not raw values",
+    "Every data view implements its loading, empty, error, success and disabled states, and every empty and error state names the cause and the next action",
+    "Every navigation item and control has a real behavior: no placeholder screens, dead links, invented metrics or filler data",
+    "docs/design/WORKFLOW_REPORT.md walks every workflow in the plan end to end in the running UI with evidence per step; anything not verified is marked unverified, never claimed",
+    "The plan's REQ-A11Y requirements are met with evidence: computed contrast ratios for every color pairing in every shipped theme, a keyboard-only walkthrough, visible focus and accessible names",
+    "Layouts hold at 375 px, tablet and desktop widths (or the plan's breakpoints): no horizontal scrolling, touch targets of at least 44 px, text readable at 200% zoom",
+    "The anti-slop-ui handoff gate is reported PASS or FAIL per item with evidence, and every remaining FAIL is explained under known limitations",
+    "No framework or architecture change was made without authorization from the orchestrator",
+    "The deliverable says which design skill plugins were loaded (ui-ux-pro-max, antislop) and lists any missing one under known limitations",
+    "The internal review was done by members who did not build the reviewed screens and covered visual consistency, responsiveness, interactions, navigation, accessibility and missing states"
+  ],
+  "model": "sonnet",
+  "leader": {
+    "id": "design_lead",
+    "specialty": "Design Team Leader",
+    "model": "opus"
+  },
+  "members": [
+    {
+      "id": "design_system_specialist",
+      "specialty": "Design System Specialist: Design Read and dials, color, type, spacing, radius, elevation and icon tokens, and the shared components every screen builds on"
+    },
+    {
+      "id": "design_ui_implementer",
+      "specialty": "UI Implementer: builds screens, layouts and components in the project's existing stack from the design system"
+    },
+    {
+      "id": "design_ui_implementer_2",
+      "specialty": "UI Implementer: builds a separate set of screens in parallel, owning different files from the first implementer"
+    },
+    {
+      "id": "design_ux_specialist",
+      "specialty": "UX and Interaction Specialist: user journeys, navigation, interactions and feedback, and the loading, empty, error, success and disabled states"
+    },
+    {
+      "id": "design_responsive_specialist",
+      "specialty": "Responsive Design Specialist: breakpoints and reflow, touch targets, safe areas, zoom and orientation"
+    },
+    {
+      "id": "design_a11y_reviewer",
+      "specialty": "Accessibility Reviewer: computed contrast for every pairing and theme, keyboard and focus, screen-reader names, forms, reduced motion"
+    },
+    {
+      "id": "design_visual_reviewer",
+      "specialty": "Visual Quality Reviewer: consistency with the design system and the anti-slop-ui handoff gate, item by item with evidence"
+    }
+  ]
+}

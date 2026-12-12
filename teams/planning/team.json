@@ -1,0 +1,49 @@
+{
+  "id": "planning",
+  "name": "Planning & Analysis",
+  "depends_on": [],
+  "responsibilities": "Turn the user's idea, requirements and input into a complete, structured, technically feasible, implementation-ready project plan with uniquely identified, testable requirements. Planning only: no implementation.",
+  "instructions_file": "TEAM.md",
+  "skills": ["skills/executable-plans.md", "skills/human-requirements.md", "skills/no-slop-writing.md"],
+  "acceptance_criteria": [
+    "docs/plan/PROJECT_PLAN.md contains all 19 required sections, in order, each with substantive content",
+    "Every requirement has a unique ID in the form REQ-<AREA>-<NNN> and is testable, or states why it is not",
+    "Confirmed requirements, assumptions and open questions are listed separately; nothing inferred is presented as user-confirmed",
+    "docs/plan/TRACEABILITY.md maps every requirement ID to its user stories, modules, workflows and testing requirements",
+    "Every important workflow has numbered steps, expected outcomes, and its edge and failure cases",
+    "Contradictions in the input are listed with a resolution or an open question, and every risk has a mitigation",
+    "No implementation code was written, and technology choices are made only where the requirements justify them",
+    "The handoff lists confirmed decisions, assumptions, open questions, risks, dependencies, areas needing investigation and recommended next steps",
+    "Every implementation task in section 16 names its owner team, the requirement IDs it satisfies, what it consumes and produces, and a verification with its expected result",
+    "If the product has a user interface, section 4 holds measurable REQ-A11Y requirements for contrast, keyboard, focus, color-independent feedback, UI states, zoom, accessible names, motion and touch targets, each verified in section 18; otherwise the plan says why none apply",
+    "No vague placeholders or unbacked claims: every open question names who can answer it and what it blocks, and every performance, security or compliance statement is a measurable target"
+  ],
+  "model": "sonnet",
+  "leader": {
+    "id": "planning_lead",
+    "specialty": "Planning Team Leader",
+    "model": "opus"
+  },
+  "members": [
+    {
+      "id": "planning_business_analyst",
+      "specialty": "Business Analyst: business objective, stakeholders and user types, functional and non-functional requirements, business rules, user journeys, exceptional scenarios and edge cases"
+    },
+    {
+      "id": "planning_system_analyst",
+      "specialty": "System Analyst: modules and responsibilities, entities and relationships, workflows and state transitions, integrations, roles and permissions, inputs and outputs"
+    },
+    {
+      "id": "planning_architect",
+      "specialty": "Software Architect: technical feasibility, architectural constraints, performance, scalability, reliability, availability, security, privacy and infrastructure considerations"
+    },
+    {
+      "id": "planning_domain_specialist",
+      "specialty": "Domain Specialist: the rules, regulations, conventions and pitfalls of the project's business domain"
+    },
+    {
+      "id": "planning_researcher",
+      "specialty": "Technical Researcher: investigates technical unknowns, libraries, external APIs and integration constraints, citing sources"
+    }
+  ]
+}

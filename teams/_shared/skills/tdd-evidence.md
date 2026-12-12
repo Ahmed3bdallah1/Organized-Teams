@@ -1,0 +1,7 @@
+- For each feature, write the test first, run it, and keep the failing output: the test name and the failure reason. The reason must be the missing behavior (an assertion failed, the endpoint returned 404), not a typo, an import error or a missing fixture. A test that fails for the wrong reason has not been seen to fail.
+- Implement the minimum that makes it pass, run it again and keep that output, refactor, then run the relevant suite again.
+- A test that passes before the implementation exists is a finding about the test. Fix the test before going on.
+- A bug fix starts with a test that reproduces the bug and fails.
+- Record each feature in the test report: requirement IDs, test names, the failing run (command plus the key failure line) and the passing run. Your task note to the leader carries the same two lines.
+- Never claim TDD for tests written after the code. Write "tests added after implementation" wherever that happened.
+- "Should pass" is not evidence. A claim of passing needs the command and its output from this session: counts, failures, exit code.

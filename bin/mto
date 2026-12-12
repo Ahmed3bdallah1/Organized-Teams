@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# mto CLI wrapper. MTO_PYTHON is set by the runner for spawned agents.
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PY="${MTO_PYTHON:-$(command -v python || command -v python3)}"
+exec "$PY" "$DIR/../engine/mto_main.py" "$@"

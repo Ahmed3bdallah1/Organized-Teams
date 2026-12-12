@@ -1,0 +1,87 @@
+{
+  "id": "mobile",
+  "name": "Mobile Development",
+  "depends_on": ["planning", "design", "backend"],
+  "responsibilities": "Turn the approved plan, design and API contract into a complete, secure, production-ready mobile app: technology choice, architecture, implementation, API integration, tests and technical documentation, test-first.",
+  "instructions_file": "TEAM.md",
+  "skills": [
+    "skills/mobile-architecture.md",
+    "skills/mobile-layout.md",
+    "skills/mobile-hard-topics.md",
+    "skills/review-gates.md",
+    "../_shared/skills/tdd-evidence.md",
+    "../_shared/skills/code-comments.md",
+    "../_shared/skills/adhd-reporting.md",
+    "../_shared/skills/agent-efficiency.md"
+  ],
+  "plugins": ["dart-flutter", "antislop", "supabase", "superpowers"],
+  "acceptance_criteria": [
+    "docs/mobile/ARCHITECTURE.md records the technology choice with at least two options weighed against the plan's requirements and the reasons each was rejected, plus layers, state management, navigation, dependency injection, persistence, offline behavior, logging and build flavors",
+    "Every screen and journey in Design's SCREEN_INVENTORY.md appears in docs/mobile/SCREEN_COVERAGE.md with its route, the states it implements (loading, empty, error, success, offline), its requirement IDs and how it was verified on a device or emulator; nothing is marked complete because it only renders",
+    "Every endpoint the app calls is listed in docs/mobile/API_INTEGRATION.md and matches Backend's approved openapi.yaml; every mismatch was raised to Backend as an issue, not worked around in the app",
+    "Each feature has a failing test run recorded before its passing run, and docs/mobile/TEST_REPORT.md lists the commands and real pass/fail counts for unit, widget or component, integration, navigation, API, local storage and state tests",
+    "Failure and recovery are tested: network loss mid-request, timeout, 401 with a single token refresh, 5xx with backoff, offline queue replay after an app restart, and restore after process death",
+    "Writes that create or move money, orders or messages send an Idempotency-Key that is reused on retry, submit buttons ignore double taps, and a test proves a retried payment sends the same key",
+    "Money is never held in floating point, amounts are shown through a locale currency formatter with the currency's own decimal places, and totals and fees come from the server",
+    "No secret is in the source or the binary; tokens and personal data live only in Keychain or Keystore-backed storage and are wiped on logout; logs and crash reports carry no tokens or personal data",
+    "TLS is enforced by platform configuration, and where the plan requires pinning it uses SPKI pins with a backup pin and an expiry or kill switch, with a test showing a pin mismatch is refused",
+    "Layouts are verified on the narrowest supported phone, a tablet, landscape and the largest system text size on each target platform: no overflow, tap targets at least 44 pt on iOS and 48 dp on Android, safe areas respected, with golden tests or screenshots as evidence",
+    "Every interactive element has a screen-reader label, the main journeys were checked with TalkBack or VoiceOver or the platform's accessibility scanner, and contrast matches the design system",
+    "Controllers, subscriptions and listeners are disposed (memory checked after opening and closing a screen repeatedly), lists are lazy, and cold start was measured in a release or profile build",
+    "A senior member ran the review-gates security review before completion and its findings and fixes are under security considerations in ARCHITECTURE.md; static analysis reports zero errors and release builds compile for every target platform"
+  ],
+  "model": "sonnet",
+  "leader": {
+    "id": "mobile_lead",
+    "specialty": "Mobile Team Leader",
+    "model": "opus"
+  },
+  "members": [
+    {
+      "id": "mobile_architect",
+      "level": "senior",
+      "model": "opus",
+      "specialty": "Mobile Architect: technology selection with alternatives, layers and module boundaries, dependency injection, navigation, persistence, offline sync, build flavors; reviews architecture and runs the security review",
+      "skills": ["../backend/skills/postgres.md", "skills/ffi.md"]
+    },
+    {
+      "id": "mobile_senior_dev",
+      "level": "senior",
+      "model": "opus",
+      "specialty": "Senior Mobile Developer: critical features (auth, payments, offline queue, pinning), platform channels and native code; reviews the junior developer's and other critical work",
+      "skills": ["skills/ffi.md"]
+    },
+    {
+      "id": "mobile_mid_dev",
+      "level": "mid",
+      "specialty": "Mid-Level Mobile Developer: implements feature modules end to end, from repository to ViewModel to view, with their tests"
+    },
+    {
+      "id": "mobile_junior_dev",
+      "level": "junior",
+      "model": "haiku",
+      "specialty": "Junior Mobile Developer: clearly scoped screens, widgets and tests under a senior reviewer"
+    },
+    {
+      "id": "mobile_ui_specialist",
+      "level": "mid",
+      "specialty": "UI Implementation Specialist: builds the design system and screens to Design's specification, responsive states, accessibility labels, golden tests"
+    },
+    {
+      "id": "mobile_state_specialist",
+      "level": "mid",
+      "specialty": "State Management Specialist: ViewModels and app state, rebuild scope, lifecycle and restoration, debounce and throttle, client-side race conditions"
+    },
+    {
+      "id": "mobile_api_specialist",
+      "level": "mid",
+      "specialty": "API Integration Specialist: services and repositories against Backend's OpenAPI contract, token refresh, retries with idempotency keys, error mapping, BFF needs reported to Backend",
+      "skills": ["../backend/skills/postgres.md"]
+    },
+    {
+      "id": "mobile_test_specialist",
+      "level": "mid",
+      "specialty": "Mobile Testing Specialist: test strategy, integration and navigation tests, failure and recovery tests, device and OS matrix, the test report"
+    }
+  ]
+}
