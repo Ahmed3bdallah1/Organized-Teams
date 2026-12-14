@@ -9,9 +9,7 @@
     "skills/test-scrutiny.md",
     "skills/mobile-verification.md",
     "skills/human-verification.md",
-    "../_shared/skills/code-comments.md",
-    "../_shared/skills/adhd-reporting.md",
-    "../_shared/skills/agent-efficiency.md"
+    "../_shared/skills/code-comments.md"
   ],
   "plugins": ["superpowers", "antislop", "dart-flutter", "postman"],
   "write_scope": ["docs/qa/*", "qa/*", "*integration_test/qa/*", "*test/qa/*"],

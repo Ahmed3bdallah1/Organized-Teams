@@ -10,8 +10,7 @@
     "skills/security.md",
     "skills/correctness.md",
     "../_shared/skills/tdd-evidence.md",
-    "../_shared/skills/code-comments.md",
-    "../_shared/skills/adhd-reporting.md"
+    "../_shared/skills/code-comments.md"
   ],
   "plugins": ["postman", "supabase", "superpowers", "antislop"],
   "acceptance_criteria": [

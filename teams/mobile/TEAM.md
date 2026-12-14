@@ -212,6 +212,7 @@ Skills that travel with every agent of this team:
 * **mobile-layout**: real mobile states, breakpoints set by content, tap targets, safe areas, navigation that fits a thumb.
 * **mobile-hard-topics**: secure storage, certificate pinning, idempotent retries and offline queues, money shown exactly, debounce and throttle, backend-for-frontend, lifecycle, memory and performance.
 * **review-gates**: how a senior reviews a change and how the team reviews its own security before handoff.
-* **tdd-evidence**, **code-comments**, **adhd-reporting** and **agent-efficiency** (shared): failing-first proof, comments that carry information, reports a person can act on at a glance, and spending context on the work rather than on noise.
+* **working-discipline** and **adhd-reporting** (every agent of every team, attached automatically): grounded claims, debugging by root cause, the simplest solution, a small context, plain comments, and reports a person can act on at a glance.
+* **tdd-evidence** and **code-comments** (shared): failing-first proof and comments that carry information.
 
 The architect and the API integration specialist also carry **postgres**, for apps that talk to Supabase or Postgres directly. The architect and the senior developer carry **ffi** for native libraries.

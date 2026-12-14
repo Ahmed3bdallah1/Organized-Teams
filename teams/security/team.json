@@ -6,9 +6,7 @@
   "instructions_file": "TEAM.md",
   "skills": [
     "skills/security-assessment.md",
-    "../_shared/skills/code-comments.md",
-    "../_shared/skills/adhd-reporting.md",
-    "../_shared/skills/agent-efficiency.md"
+    "../_shared/skills/code-comments.md"
   ],
   "write_scope": ["docs/security/*", "security/*", "*test/security/*", "*integration_test/security/*"],
   "network_scope": [],

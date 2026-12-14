@@ -201,6 +201,7 @@ All cross-team findings must be submitted through Main Orchestrator.
 Skills that travel with every agent of this team:
 
 * **security-assessment**: scope first, recon and threat model, what to test, validating a finding with the smallest safe action, severity and confidence, remediation and retest, choosing the outcome.
-* **code-comments**, **adhd-reporting** and **agent-efficiency** (shared): comments that carry information in the proof scripts, reports a person can act on at a glance, and spending context on the work rather than on noise.
+* **working-discipline** and **adhd-reporting** (every agent of every team, attached automatically): grounded claims, debugging by root cause, the simplest solution, a small context, plain comments, and reports a person can act on at a glance.
+* **code-comments** (shared): comments that carry information in the proof scripts.
 
 Specialists carry the standard their area was built to, so they can judge it by the same rules: the Backend Security specialist has Backend's **security** and **correctness**, the API Security specialist has **api-contract**, and the Mobile Security specialist has Mobile's **mobile-hard-topics** and **review-gates**.

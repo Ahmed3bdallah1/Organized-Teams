@@ -215,4 +215,5 @@ Seven skills travel with every agent of this team:
 * **api-contract**: contract first, REST rules, contract tests and load tests with stated numbers.
 * **postgres**: indexes, connections, row-level security, schema types, locking and data access, in priority order.
 * **security** and **correctness**: the hard backend topics, covering authentication, authorization, secrets, TLS and certificate pinning, idempotency, money, race conditions, distributed systems, migrations and failure.
-* **tdd-evidence**, **code-comments** and **adhd-reporting** (shared by every code-writing team): proof that tests failed first, comments that carry information, and reports a person can act on at a glance.
+* **working-discipline** and **adhd-reporting** (every agent of every team, attached automatically): grounded claims, debugging by root cause, the simplest solution, a small context, plain comments, and reports a person can act on at a glance.
+* **tdd-evidence** and **code-comments** (shared by every code-writing team): proof that tests failed first and comments that carry information.

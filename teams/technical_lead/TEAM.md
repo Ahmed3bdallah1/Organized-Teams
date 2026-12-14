@@ -181,6 +181,6 @@ Skills that travel with every agent of this team:
 
 * **allocation-and-phases**: understand before you allocate, size the work and staff it, phases and parallel work, choosing between approaches.
 * **technical-review**: the nine dimensions, the five decisions, checking that the pieces fit, human-use evidence, the final assessment.
-* **adhd-reporting** and **agent-efficiency** (shared): reports a person can act on at a glance, and spending context on the work rather than on noise.
+* **working-discipline** and **adhd-reporting** (every agent of every team, attached automatically): grounded claims, debugging by root cause, the simplest solution, a small context, plain comments, and reports a person can act on at a glance.
 
 Specialists carry the standard their area was built to: the architect has Backend's **api-contract** and Mobile's **mobile-architecture**, the quality reviewer has QA's **test-scrutiny** and **human-verification**, and the security and operations reviewer has Backend's **security** and DevOps's **pipeline-safety**.

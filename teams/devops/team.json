@@ -7,9 +7,7 @@
   "skills": [
     "skills/pipeline-safety.md",
     "../_shared/skills/tdd-evidence.md",
-    "../_shared/skills/code-comments.md",
-    "../_shared/skills/adhd-reporting.md",
-    "../_shared/skills/agent-efficiency.md"
+    "../_shared/skills/code-comments.md"
   ],
   "plugins": ["superpowers", "antislop"],
   "production_release": true,

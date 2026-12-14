@@ -6,9 +6,7 @@
   "instructions_file": "TEAM.md",
   "skills": [
     "skills/allocation-and-phases.md",
-    "skills/technical-review.md",
-    "../_shared/skills/adhd-reporting.md",
-    "../_shared/skills/agent-efficiency.md"
+    "skills/technical-review.md"
   ],
   "write_scope": ["docs/technical/*", "technical/*"],
   "shell_deny": ["production_deploy"],

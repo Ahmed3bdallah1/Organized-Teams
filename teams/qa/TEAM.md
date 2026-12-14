@@ -197,6 +197,7 @@ Skills that travel with every agent of this team:
 * **test-scrutiny**: every defect reproduced by a failing test first, expectations derived from the plan rather than the code, and the warning signs of tests that cannot fail.
 * **mobile-verification**: running every mobile test case and the app itself, the red-flag checklist, integration tests traced to the business plan.
 * **human-verification**: accessibility checked on the running app with real tools: contrast, screen readers, text scaling, states, touch.
-* **code-comments**, **adhd-reporting** and **agent-efficiency** (shared).
+* **working-discipline** and **adhd-reporting** (every agent of every team, attached automatically): grounded claims, debugging by root cause, the simplest solution, a small context, plain comments, and reports a person can act on at a glance.
+* **code-comments** (shared).
 
 Engineers whose area needs it carry more. The Backend QA engineer has Backend's **api-contract** and **correctness**, the Mobile QA engineer has Mobile's **mobile-hard-topics**, and the Performance specialist has **api-contract**. Each judges that area by the same rules its builders were given.

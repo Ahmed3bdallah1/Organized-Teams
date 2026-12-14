@@ -168,6 +168,7 @@ Do not independently authorize production releases unless the system explicitly 
 Skills that travel with every agent of this team:
 
 * **pipeline-safety**: pipeline design, secrets and credentials, deployment and rollback, and proving the pipeline works.
-* **tdd-evidence**, **code-comments**, **adhd-reporting** and **agent-efficiency** (shared): failing-first proof (here, a gate seen failing), comments that carry information, reports a person can act on at a glance, and spending context on the work rather than on noise.
+* **working-discipline** and **adhd-reporting** (every agent of every team, attached automatically): grounded claims, debugging by root cause, the simplest solution, a small context, plain comments, and reports a person can act on at a glance.
+* **tdd-evidence** and **code-comments** (shared): failing-first proof (here, a gate seen failing) and comments that carry information.
 
 The Environment and Secrets specialist also carries Backend's **security** skill. The Monitoring and Rollback specialist carries Backend's **correctness** skill for migrations, observability and the ordering of a rollback.
