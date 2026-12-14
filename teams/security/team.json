@@ -2,6 +2,7 @@
   "id": "security",
   "name": "Security & Red Team",
   "depends_on": ["planning", "backend", "mobile"],
+  "graph_paths": ["docs/security/**", "security/**", "test/security/**", "integration_test/security/**"],
   "responsibilities": "Independently assess the security of the whole system within the authorized scope: threat model it, test it against the OWASP standards, report confirmed vulnerabilities with evidence, verify fixes, and state exactly what was tested and what was not.",
   "instructions_file": "TEAM.md",
   "skills": [

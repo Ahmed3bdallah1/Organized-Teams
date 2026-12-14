@@ -163,6 +163,7 @@ Your success is measured by the clarity, completeness, correctness, and implemen
 ## How this maps onto the mto runtime
 
 * "Subagents" are the members listed for this team. A member starts only when you give it a task or message, so selecting 1 to 5 of them means messaging only the ones the project needs.
+* When graphs are enabled the engine stores the approved plan under `outputs/plans/<plan_name>/` as a new version each time it changes, and puts its requirements into the planning and project graphs. For that, put structured fields in the deliverable next to `requirement_ids`: `requirements` (a list of `{"id", "title", "description", "acceptance_criteria": [...], "priority", "depends_on": [ids]}`; give every one a stable ID), `business_rules`, `workflows`, `unresolved_questions`, and optionally `plan_name`. `decisions`, `assumptions` and `dependencies` already are fields. A requirement without an ID gets the next REQ-number, and a requirement whose ID you keep is recognised as the same requirement in the next version, so keep IDs. Requirements that change become a new plan version that names what was added, removed and modified and which teams they touch.
 * Write the plan to `docs/plan/PROJECT_PLAN.md` and the traceability matrix to `docs/plan/TRACEABILITY.md`, and list both under `artifacts` in the deliverable. The engine snapshots them per version.
 * "Submit to the Main Orchestrator" is `mto submit`; "acknowledgment" is the APPROVAL message; a reported problem arrives as a REVISION_REQUEST.
 

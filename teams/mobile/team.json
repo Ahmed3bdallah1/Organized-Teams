@@ -2,6 +2,7 @@
   "id": "mobile",
   "name": "Mobile Development",
   "depends_on": ["planning", "design", "backend"],
+  "graph_paths": ["lib/**", "android/**", "ios/**", "mobile/**", "test/**", "integration_test/**", "docs/mobile/**"],
   "responsibilities": "Turn the approved plan, design and API contract into a complete, secure, production-ready mobile app: technology choice, architecture, implementation, API integration, tests and technical documentation, test-first.",
   "instructions_file": "TEAM.md",
   "skills": [

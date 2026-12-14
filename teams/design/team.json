@@ -2,6 +2,7 @@
   "id": "design",
   "name": "UI/UX Design",
   "depends_on": ["planning"],
+  "graph_paths": ["docs/design/**", "design/**", "designs/**"],
   "responsibilities": "Turn the approved project plan into a complete, consistent, working, production-quality user interface in the project's existing technology: design system, screens, components, interactions and every UI state, verified end to end.",
   "instructions_file": "TEAM.md",
   "skills": ["skills/design-direction.md", "skills/anti-slop-ui.md"],

@@ -28,6 +28,7 @@ Ask which independent teams may run at the same time (`parallel_groups`); teams 
 - `claude` must be runnable from the project folder. If `command -v claude` (or `where claude`) finds nothing, ask the user for the path to the Claude Code CLI and put it in `runtime.claude_bin`, or set `MTO_CLAUDE_BIN`.
 - `runtime.permission_mode` and `runtime.allowed_tools` decide what agents may do without asking. Headless agents cannot ask, so anything outside them is denied. Review them with the user.
 - Add `.mto/` to `.gitignore`.
+- Keep `"graph": {"enabled": true}` in the config (the example has it). `mto init` then builds `outputs/` with the project and team graphs, and agents work graph first (see `docs/GRAPH.md`). Add `outputs/` to the project's version control only if the user wants the graphs shared. Optional: `mto graph install-git-hook`.
 
 ## 3. Start
 
