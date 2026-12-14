@@ -1,6 +1,86 @@
-# team-orchestrator
+# Organized-Teams
 
 A Claude Code plugin for hierarchical multi-team agent work: one Main Orchestrator, one leader per team, and specialist members. Teams run in dependency order, hand off versioned deliverables, and send problems back upstream only through the orchestrator. The rules are enforced in code (a message gateway, a state machine and a tool guard), not just stated in prompts.
+
+## Requirements
+
+- **Claude Code CLI, installed and signed in.** Every agent is a headless `claude -p` process, so this is required in Cursor and Antigravity too: they only host the skills. Run `claude` once in a terminal and sign in. If `claude` is not on PATH, set `runtime.claude_bin` in the config or the `MTO_CLAUDE_BIN` environment variable.
+- **Python 3.10 or newer** (tested on 3.12). The engine uses only the standard library.
+- **Git** is recommended: the graph respects `.gitignore` and records the branch and commit.
+- Optional: `pip install graphifyy` adds the graph-view merge (see `docs/GRAPH.md`).
+
+## Install
+
+### Claude Code (recommended)
+
+```
+/plugin marketplace add Ahmed3bdallah1/Organized-Teams
+/plugin install organized-teams@organized-teams-marketplace
+```
+
+That gives you the skills `/organized-teams:organized-teams`, `/organized-teams:mobile` and one per team, and puts the `mto` command on PATH while the plugin is enabled. To try it from a checkout for one session instead:
+
+```
+git clone https://github.com/Ahmed3bdallah1/Organized-Teams.git
+claude --plugin-dir ./Organized-Teams
+```
+
+### Cursor and Antigravity
+
+These tools host the skills; the agents still run through the Claude Code CLI above. Clone once, then copy the skills into your project (run this from your project folder):
+
+```
+git clone https://github.com/Ahmed3bdallah1/Organized-Teams.git
+python <path-to>/Organized-Teams/engine/mto_main.py install --platform cursor
+python <path-to>/Organized-Teams/engine/mto_main.py install --platform antigravity
+```
+
+| Tool | Project install (default) | `--scope user` (all projects) | Commands |
+|---|---|---|---|
+| Cursor | `.cursor/skills/` | `~/.cursor/skills/` | `/organized-teams`, `/organized-teams-mobile`, ... |
+| Antigravity | `.agents/skills/` | `~/.agents/skills/` | `/organized-teams`, `/organized-teams-mobile`, ... |
+| Claude Code, without the plugin | `.claude/skills/` | `~/.claude/skills/` | the same standalone names |
+
+For Claude Code without the plugin system the same installer works: `python <path-to>/Organized-Teams/engine/mto_main.py install --platform claude`. `--dry-run` shows what would be written. The installer only writes folders named `organized-teams*`, never touches anyone else's skills, and replaces the plugin-only variable with the absolute path of your clone, so keep the clone where it is. In a copy, the namespaced form `/organized-teams:mobile` becomes `/organized-teams-mobile`.
+
+What is and is not verified for these two tools:
+- **Antigravity** paths come from its official skills page (workspace `.agents/skills/`, global `~/.agents/skills/` or `~/.gemini/config/skills/`). The page also lists `agy plugin install https://github.com/Ahmed3bdallah1/Organized-Teams`; I did not test that with this repository, so use the installer. A forum report says global skills are not always found on Windows, so prefer the project install there.
+- **Cursor**: its docs page could not be read (it redirected to another host). The `.cursor/skills/` folder comes from search-result summaries of Cursor's docs, which also say Cursor reads `.claude/skills/`. If the skills do not appear, install with `--platform claude` instead.
+- I could not run either tool here, so the copy step is tested but the tools' discovery of the copied skills is not.
+
+### Any other agent tool, or just a terminal
+
+```
+git clone https://github.com/Ahmed3bdallah1/Organized-Teams.git
+python Organized-Teams/engine/mto_main.py init --request "a marketplace for freelance designers" --workspace .
+python Organized-Teams/engine/mto_main.py run
+```
+
+Add `Organized-Teams/bin` to PATH to type `mto` instead of the long form.
+
+## Run it
+
+| You type | What runs |
+|---|---|
+| `/organized-teams:organized-teams a marketplace for freelance designers` | A general idea, an addition or an update: **every team in the original sequence** (planning, then design with backend, mobile, QA with security, DevOps, technical lead). Your text is the objective |
+| `/organized-teams:organized-teams` or `... all` | The same, with no objective yet (it asks once) |
+| `/organized-teams:organized-teams [mobile,backend,qa] build the checkout` | **Only those teams**, in dependency order. The text after the list is the objective. Type a space between the command and the `[`. Team names like `testing`, `ui`, `ops`, `api` and `tech-lead` also work |
+| `/organized-teams:mobile fix the login screen` | **One team alone**; the same for `:planning`, `:design`, `:backend`, `:qa`, `:security`, `:devops`, `:technical-lead` |
+
+If the short `/organized-teams` form is not recognised in your Claude Code version, use the full name. The skill reads your input with `mto init --request "<what you typed>"`: a bracketed list, or only team names, picks teams; anything else is a general idea and runs the full sequence. For an existing project the sequence is the same: the Planning team stores the change as a new plan version and the project graph under `outputs/` is reused.
+
+What happens next:
+
+1. The skill tells you which teams will run and for what objective, then starts `mto run`, which wakes agents until no work is left. Every agent activation is a separate Claude Code run and costs usage; a full run is large.
+2. The Main Orchestrator plans; each team leader runs its team; every deliverable is reviewed and approved by the orchestrator before the next team starts.
+3. You follow it with `mto status`, `mto report` (progress and one next action first) and `mto log --limit 30`. When something needs you (a limit reached, a critical security finding) it shows under "Needs you" with the exact `mto resolve ESC-n --action ...` command.
+4. At the end `mto report` is the consolidated result. State lives in `.mto/` (add it to `.gitignore`); the plans and graphs live in `outputs/` (add `graphify-out/` to `.gitignore` if you use graph-view).
+
+In a partial run each team keeps its dependencies on the other chosen teams and drops the rest. It is told which teams are not in the run, so it works from the repository, the project graph and your objective, and records its assumptions. QA and Security are mandatory gates only when they are in the run.
+
+## How it works
+
+The rest of this file is the design: why one process per agent, the routes and rules the code enforces, the files, the configuration and the tests.
 
 ## Why this runtime design
 
@@ -18,7 +98,7 @@ There was no earlier orchestration, agent or team setup under `~/.claude` to pre
 
 ```mermaid
 flowchart TB
-    U([Human operator<br/>/team-orchestrator:orchestrate]) -- init / run / resolve --> R
+    U([Human operator<br/>/organized-teams]) -- init / run / resolve --> R
     subgraph Engine [mto engine: SQLite state, single source of truth]
         R[Runner<br/>wakes agents with unread mail] --- GW{{Message gateway<br/>identity + routing policy}}
         GW --- SM[Workflow state machine<br/>deliverables, issues, revisions, limits]
@@ -107,7 +187,7 @@ ORCHESTRATOR --HANDOFF(revalidation)--> Team B leader --review-upstream --resolv
 | Path | Purpose |
 |---|---|
 | `.claude-plugin/plugin.json`, `marketplace.json` | Plugin manifest; local marketplace so `/plugin install` works |
-| `skills/orchestrate/SKILL.md` | `/team-orchestrator:orchestrate`: the human operator's console |
+| `skills/organized-teams/SKILL.md`, `skills/<team>/SKILL.md` | `/organized-teams`: the human operator's console for a whole project, a chosen list of teams or one team; one small skill per team (`/organized-teams:mobile`) that runs that team alone |
 | `engine/mto/store.py` | SQLite persistence (WAL, explicit transactions, audit events) |
 | `engine/mto/model.py` | Protocol constants, states, config validation, dependency graph, cycle detection |
 | `engine/mto/gateway.py` | Cross-team message gateway: tokens, routing policy, inboxes |
@@ -118,26 +198,13 @@ ORCHESTRATOR --HANDOFF(revalidation)--> Team B leader --review-upstream --resolv
 | `hooks/guard.py` | Tool guard for spawned agents |
 | `teams/<name>/team.json`, `TEAM.md` | Team library: reusable team definitions, their full instructions, and the skills in `teams/<name>/skills/` that every agent of the team receives (`planning`, `design`, `backend`, `mobile`, `qa`, `security`, `devops`, `technical_lead` so far). `teams/_shared/skills/` holds skills several teams share. Two of them go to every agent of every team and to the orchestrator, added by the loader unless the entry already lists one of that name: `working-discipline` (grounded claims, task execution with recorded rulings, debugging by root cause, the simplest solution, a small context, plain comments, accessibility basics for anything with a screen) and `adhd-reporting`. They are not listed in any `team.json`. Every agent pays for them on every turn (about 1.1k tokens for `working-discipline`), so a test caps the file at 4,400 characters. A member's own `skills` may point into another team's folder (Mobile's architect uses `../backend/skills/postgres.md`). |
 | `engine/mto/secretscan.py` | Credential patterns shared by the submit check and the guard |
+| `engine/mto/graph_core.py`, `graph_extract.py`, `graph_query.py` | The persistent project graph, with the real graph-view merged in when `graphifyy` is installed (see `docs/GRAPH.md`): layout, locking and atomic persistence, scanning and incremental updates, assembly, team views, validation and recovery, plans and records; per-file extraction; scoped queries and impact analysis |
 | `engine/mto/plugins.py` | Finds the plugins a team needs and how its headless agents can load them |
 | `templates/workflow.example.json` | 4-team example: architecture → backend ∥ frontend → QA |
 | `templates/smoke-test.json` | 2-team Haiku workflow for a first live run |
 | `tests/` | Scenario, runner, CLI and guard tests |
 
-## Setup and activation
-
-Requirements: Python 3.9+ (standard library only) and a signed-in Claude Code CLI.
-
-1. Install the plugin. In a Claude Code session:
-   ```
-   /plugin marketplace add <path-to>/team-orchestrator
-   /plugin install team-orchestrator@team-orchestrator-local
-   ```
-   Or, for one CLI session: `claude --plugin-dir <path-to>/team-orchestrator`.
-2. Make sure the headless CLI is signed in: run `claude` in a terminal once and sign in. If `claude` is not on PATH, set `runtime.claude_bin` in the config or the `MTO_CLAUDE_BIN` environment variable.
-3. In your project, run `/team-orchestrator:orchestrate` and describe your teams, or write `team-workflow.json` from the example.
-4. `mto init --config team-workflow.json`, then `mto run`.
-
-### Config reference
+## Config reference
 
 | Key | Meaning |
 |---|---|
@@ -163,16 +230,19 @@ Requirements: Python 3.9+ (standard library only) and a signed-in Claude Code CL
 | `parallel_groups` | Lists of independent teams allowed to run at the same time. Default is one team at a time. |
 | `runtime` | `claude_bin`, `workspace`, `permission_mode`, `allowed_tools`, `extra_args` |
 | `limits` | `max_revision_cycles` 3, `max_review_rounds` 3, `max_discussion_messages` 10, `max_clarifications` 2, `max_task_delegations` 3, `max_members_per_team` 8, `max_parallel_agents` 3, `max_activations_per_agent` 40, `max_agent_failures` 2, `agent_timeout_minutes` 30, `team_timeout_minutes` 480 |
+| `graph` | `{"enabled": true}` turns on the persistent project graph: `mto init` creates `outputs/` in `runtime.workspace` and builds the graphs, every agent gets `MTO_GRAPH`, a graph brief in each activation prompt and the graph-first rules, `complete-work` is refused while the team's files are stale, deliverables carry a verified `graph_update`, approved plans are stored as versions, reported issues become defect and finding nodes, and the guard protects graph files. Off by default for raw configs; the example template enables it. |
+| `teams[].graph_paths`, `teams[].produces_plan` | Globs of the files a team owns (longest match wins; the library sets defaults, a project entry replaces them), and the team whose approved deliverable becomes the stored plan. |
 | `required_gates` | Top-level list of team ids (for example `["qa", "security"]`) the project cannot release without. Each must exist and have a `release_gate`, every `production_release` team must depend on them, and `finalize` is refused unless each has an approved clean or warnings outcome. |
 | `teams[].production_release` | Marks the team that releases to production (DevOps). The config is rejected unless it comes after every `required_gates` team. |
 
-### CLI by role
+## CLI by role
 
 | Role | Commands |
 |---|---|
 | Human (no token) | `init`, `run [--once] [--max-parallel N]`, `status`, `report`, `log`, `resolve ESC-n --action retry\|dismiss\|abort\|acknowledge` (`acknowledge` only for a critical finding), `deliverable` |
 | Orchestrator | `inbox`, `plan`, `assign`, `validate`, `approve`, `reject`, `decide-issue`, `request-revision`, `finalize`, `deliverable`, `status`, `send` |
 | Member | `deliverable` shows junior and mid-level members the core fields only (`condensed`, with an `omitted` list) unless they pass `--full`; seniors, leaders and the orchestrator always read everything, and a leader's assignment message always carries the full upstream content. |
+| Everyone | `graph status\|query\|explain\|path\|callers\|impact\|communities` (read-only, defaults to your team's graph; `--project` for the whole), `graph update [--task T-n] [--path P]` (your team's files; `--all` for the orchestrator or human). Human only: `graph init\|rebuild\|recover\|graph-view\|ingest FILE\|install-git-hook`. |
 | Leader | `inbox`, `review-upstream`, `task add\|list\|update\|reassign`, `context add\|show`, `propose`, `proposals`, `complete-work`, `submit`, `report-issue`, `technical-review` and `allocate` (oversight leader only), `add-evidence`, `start-revision`, `deliverable`, `send` |
 | Member | `inbox`, `task list\|update`, `context add\|show`, `propose`, `proposals`, `deliverable` (own team and approved upstream), `send` (own team only) |
 
@@ -240,6 +310,8 @@ cd tests && python -m unittest -v
 | `test_review.py` | Senior review of junior tasks: required reviewer, in_review until approved, send-back |
 | `test_plugins.py` | Plugin resolution (including a manifest name that differs from the settings key), `--plugin-dir` for the requiring team only, availability stated in prompts |
 | `test_security_gate.py` | Security's own outcome names, required `tested_scope` and `unverified_areas`, held DevOps, critical findings escalated and acknowledged, the authorized network scope including bypass attempts, exploitation limits, launcher env and prompt rules |
+| `test_graph_view.py` | The real graph-view CLI merged into the project graph: detection, matching without duplicates, replacing on re-merge, secrets, failure and missing-install handling (skipped where it is not installed) |
+| `test_graph.py`, `test_graph_engine.py` | The graph service (layout, first build, reuse without parsing, incremental updates, deletes and renames, concurrency, interrupted updates, corruption recovery, stale detection, plans and versions, defects and findings, queries, ingest) and its use in the workflow (hand-off enforcement, plan storage, scoped updates and impact notices, briefs, guard rules, CLI end to end, git hooks) |
 | `test_universal_skills.py` | Every library team, the orchestrator and every rendered agent prompt carry `working-discipline` once, project teams get it too, team files hold no stale copies, the skill covers its seven disciplines within its size cap |
 | `test_governance.py` | The global rules: deliverable summary, requirement IDs and test entries, leader review of every member task, discussion limit, file claims (engine and guard), affected-agents-only revisions, completion stages, mandatory gates |
 | `test_oversight.py` | The oversight team: config rules, starting beside every team, reading unapproved work, the clearance gate on approval (missing, failing, per-version), required review notes, dimensions and reasons, allocation and its enforcement on task owners, the final assessment (order, open issues, failing outcome, staleness), and issues against any team through the normal loop |

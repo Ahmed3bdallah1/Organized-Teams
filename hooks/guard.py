@@ -15,6 +15,7 @@ import json
 import os
 import re
 import sys
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "engine"))
 from mto import secretscan  # noqa: E402
@@ -70,7 +71,19 @@ NATIVE_MESSAGING = {"Agent", "Task", "SendMessage", "TeamCreate", "TeamDelete", 
 SHELL_TOOLS = {"Bash", "PowerShell"}
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 PATH_KEYS = ("file_path", "path", "notebook_path", "pattern")
-HUMAN_ONLY = re.compile(r"\bmto(\.cmd)?\s+(init|run|resolve|log)\b")
+HUMAN_ONLY = re.compile(r"\bmto(\.cmd)?\s+(init|run|resolve|log|graph\s+(?:init|rebuild|recover|ingest|graph-view|install-git-hook))\b")
+GRAPH_STORE = re.compile(r"^outputs/(?:plans|manifest|\w+_graph)/")
+GRAPH_WHOLE = re.compile(r"outputs[\\/](?:\w+_graph[\\/]graph\.json|manifest[\\/](?:file_registry|records|dependency_registry|graph_registry)\.json)", re.I)
+READERS = re.compile(r"\b(?:cat|type|head|tail|less|more|Get-Content|gc|jq|sed|awk|grep|rg|python3?|node)\b")
+GRAPH_ASK = re.compile(r"\bmto(?:\.cmd)?\s+graph\s+(?:query|explain|path|callers|impact|communities|status)\b")
+BROAD = [re.compile(p) for p in (
+    r"(?:^|[;&|]\s*)find\s+(?:\.|\./|\.\.|/|~)(?:\s|$)(?![^|;&\n]*-maxdepth)",
+    r"(?:^|[;&|]\s*)(?:grep|egrep|fgrep)\s+(?:-\w*[rR]\w*|--recursive)\b[^|;&\n]*\s(?:\.|\./|\*)\s*(?:$|[|;&])",
+    r"(?:^|[;&|]\s*)rg\s[^|;&\n]*\s\.\s*(?:$|[|;&])",
+    r"(?:^|[;&|]\s*)ls\s+-\w*R\w*",
+    r"(?:^|[;&|]\s*)tree(?:\s|$)(?![^|;&\n]*-L)",
+    r"(?:^|[;&|]\s*)git\s+ls-files\s*(?:$|[|;&])",
+    r"(?:^|[;&|]\s*)(?:Get-ChildItem|gci|dir)\b[^|;&\n]*(?:-Recurse|/s)\b")]
 ENV_TAMPER = re.compile(r"MTO_[A-Z]+")
 STATE_FILES = re.compile(r"state\.db|agent-settings\.json|sqlite", re.IGNORECASE)
 STATE_DIR = re.compile(r"(^|[^\w.-])\.mto([^\w-]|$)")
@@ -80,14 +93,42 @@ def _norm(text):
     return str(text).replace("\\", "/").lower()
 
 
-def _outside_scope(env, event, args):
-    scope = json.loads(env["MTO_WRITE_SCOPE"])
+def _relative(event, args):
+    """The edited file's path relative to the working folder."""
     target = args.get("file_path") or args.get("notebook_path") or ""
     root = os.path.abspath(event.get("cwd") or os.getcwd())
     try:
-        rel = os.path.relpath(os.path.abspath(os.path.join(root, target)), root).replace("\\", "/")
+        return os.path.relpath(os.path.abspath(os.path.join(root, target)), root).replace("\\", "/")
     except ValueError:  # another drive on Windows
-        rel = "../" + target
+        return "../" + target
+
+
+def _graph_guard(env, tool, args, event):
+    """Keep graph files out of context and out of agents' hands, and send the first broad search to the graph."""
+    ask = "use `mto graph query \"<what you need>\"`, `explain`, `path` or `impact` for a focused answer"
+    if tool in EDIT_TOOLS and GRAPH_STORE.match(_relative(event, args)):
+        return "outputs/ plans and graphs are written only by `mto graph update` and the engine, never by hand"
+    command = str(args.get("command", ""))
+    if tool == "Read" and GRAPH_WHOLE.search(str(args.get("file_path", ""))) or (
+            tool in SHELL_TOOLS and GRAPH_WHOLE.search(command) and READERS.search(command)):
+        return f"a whole graph file is too large for your context: {ask}"
+    flag = Path(env.get("MTO_HOME", ".mto")) / "graph_flags" / env["MTO_AGENT"]
+    broad = (tool in SHELL_TOOLS and any(p.search(command) for p in BROAD)) or (
+        tool == "Glob" and args.get("pattern") in ("**/*", "**", "*", "**/*.*") and not args.get("path"))
+    if tool in SHELL_TOOLS and GRAPH_ASK.search(command):
+        flag.parent.mkdir(parents=True, exist_ok=True)
+        flag.touch()
+    elif broad and not flag.exists():
+        flag.parent.mkdir(parents=True, exist_ok=True)
+        flag.touch()
+        return (f"Graph first: {ask}, then read only the files it names. If the graph cannot answer, "
+                "repeat this search and it will be allowed")
+    return None
+
+
+def _outside_scope(env, event, args):
+    scope = json.loads(env["MTO_WRITE_SCOPE"])
+    rel = _relative(event, args)
     if rel.startswith("../") or not any(fnmatch.fnmatch(rel, pattern) for pattern in scope):
         return (f"this team may only change files matching {scope}; {rel} belongs to another team, "
                 "so report the problem through your leader instead of fixing it")
@@ -102,9 +143,7 @@ def _claimed_by_other(env, event, args):
         db = pathlib.Path(env.get("MTO_HOME", ".mto")).resolve() / "state.db"
         if not db.is_file():
             return None
-        root = os.path.abspath(event.get("cwd") or os.getcwd())
-        target = args.get("file_path") or args.get("notebook_path") or ""
-        rel = os.path.relpath(os.path.abspath(os.path.join(root, target)), root).replace("\\", "/")
+        rel = _relative(event, args)
         con = sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True, timeout=2)
         try:
             rows = con.execute("SELECT task_id, owner, paths FROM tasks WHERE workflow_id=? AND status!='done' "
@@ -217,6 +256,9 @@ def check(env, event):
         return (any(h in value for h in homes) or bool(STATE_DIR.search(value))
                 or bool(STATE_FILES.search(value)))
 
+    graph = _graph_guard(env, tool, args, event) if env.get("MTO_GRAPH") else None
+    if graph:
+        return graph
     if tool in SHELL_TOOLS:
         cmd = str(args.get("command", ""))
         if HUMAN_ONLY.search(cmd):

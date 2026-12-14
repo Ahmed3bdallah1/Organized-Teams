@@ -2,6 +2,7 @@
   "id": "devops",
   "name": "CI/CD & DevOps",
   "depends_on": ["planning", "backend", "mobile", "qa", "security"],
+  "graph_paths": [".github/**", ".gitlab-ci.yml", "Dockerfile*", "docker-compose*", "infra/**", "terraform/**", "ci/**", "deploy/**", "docs/devops/**"],
   "responsibilities": "Build and test the automated delivery pipelines, environments, release and rollback procedures and monitoring for the approved system. Deploy only to development, test and staging; production is released by the user through the pipeline's approval step.",
   "instructions_file": "TEAM.md",
   "skills": [

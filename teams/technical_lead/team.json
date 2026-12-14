@@ -2,6 +2,7 @@
   "id": "technical_lead",
   "name": "Technical Lead",
   "oversight": true,
+  "graph_paths": ["docs/technical/**", "technical/**"],
   "responsibilities": "Supervise every team: size and allocate their agents before implementation, review each deliverable version before the orchestrator approves it, keep the architecture, contracts and assumptions consistent across teams, route cross-team problems through the orchestrator, and deliver the final technical assessment.",
   "instructions_file": "TEAM.md",
   "skills": [

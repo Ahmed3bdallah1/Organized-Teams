@@ -2,6 +2,7 @@
   "id": "backend",
   "name": "Backend Programming",
   "depends_on": ["planning"],
+  "graph_paths": ["backend/**", "server/**", "api/**", "app/**", "src/**", "database/**", "migrations/**", "routes/**", "supabase/**", "docs/backend/**"],
   "responsibilities": "Implement a complete, secure, scalable, maintainable, production-ready backend from the approved plan: architecture, database, APIs, business logic, integrations, tests and technical documentation, test-first.",
   "instructions_file": "TEAM.md",
   "skills": [

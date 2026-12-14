@@ -2,6 +2,8 @@
   "id": "planning",
   "name": "Planning & Analysis",
   "depends_on": [],
+  "graph_paths": ["docs/plan/**", "docs/planning/**", "plans/**"],
+  "produces_plan": true,
   "responsibilities": "Turn the user's idea, requirements and input into a complete, structured, technically feasible, implementation-ready project plan with uniquely identified, testable requirements. Planning only: no implementation.",
   "instructions_file": "TEAM.md",
   "skills": ["skills/executable-plans.md", "skills/human-requirements.md", "skills/no-slop-writing.md"],

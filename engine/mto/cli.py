@@ -10,10 +10,38 @@ import os
 import sys
 from pathlib import Path
 
-from .model import USER, MtoError, load_config
+from .install import FOLDERS, install_skills
+from .model import (
+    USER, MtoError, config_for_teams, inline_config, library_teams, load_config, parse_request, parse_team_list,
+)
 from .store import Store
 
 HUMAN_ONLY = {"init", "run", "resolve", "log"}
+GRAPH_HUMAN_ONLY = {"init", "rebuild", "recover", "ingest", "graph-view", "install-git-hook"}
+HOOK = """#!/bin/sh
+# Keeps the project graph current after {event}; written by `mto graph install-git-hook`.
+MTO_HOME="{home}" "{python}" "{main}" graph update --all >/dev/null 2>&1 || true
+"""
+
+
+def install_git_hook(root, home):
+    """Write post-commit, post-merge and post-checkout hooks that refresh the graph; returns the files written."""
+    hooks = Path(root) / ".git" / "hooks"
+    if not hooks.parent.is_dir():
+        raise MtoError(f"{root} is not a git repository")
+    hooks.mkdir(exist_ok=True)
+    written = []
+    for event in ("post-commit", "post-merge", "post-checkout"):
+        path = hooks / event
+        if path.exists() and "mto graph install-git-hook" not in path.read_text(encoding="utf-8", errors="replace"):
+            continue
+        path.write_text(HOOK.format(event=event.removeprefix("post-"), home=Path(home).resolve().as_posix(),
+                                    python=Path(sys.executable).as_posix(),
+                                    main=(Path(__file__).resolve().parents[1] / "mto_main.py").as_posix()),
+                        encoding="utf-8", newline="\n")
+        path.chmod(0o755)
+        written.append(str(path))
+    return written
 
 
 def _json_arg(value):
@@ -37,9 +65,19 @@ def build_parser():
     p = argparse.ArgumentParser(prog="mto", description="Hierarchical multi-team orchestration")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    s = sub.add_parser("init", help="create a workflow from a team config (human)")
-    s.add_argument("--config", required=True)
+    s = sub.add_parser("init", help="create a workflow from a team config or a list of library teams (human)")
+    which = s.add_mutually_exclusive_group(required=True)
+    which.add_argument("--config")
+    which.add_argument("--teams", help="library teams to run, for example [mobile,backend,qa], mobile, or all")
+    which.add_argument("--request", help="exactly what the user typed after /organized-teams: a list, or a general idea")
     s.add_argument("--objective")
+    s.add_argument("--workspace", help="project folder for --teams (default: the current folder)")
+    sub.add_parser("teams", help="list the library teams, what each is for and what it depends on")
+    s = sub.add_parser("install", help="copy the skills into Claude Code, Cursor or Antigravity skill folders")
+    s.add_argument("--platform", required=True, choices=sorted(FOLDERS))
+    s.add_argument("--scope", default="project", choices=["project", "user"])
+    s.add_argument("--target", help="skill folder to write to instead of the tool's default")
+    s.add_argument("--dry-run", action="store_true")
     s = sub.add_parser("run", help="run agents until no work is left (human)")
     s.add_argument("--max-parallel", type=int)
     s.add_argument("--once", action="store_true", help="one scheduling pass, then exit")
@@ -126,6 +164,33 @@ def build_parser():
     s.add_argument("--team", required=True)
     s.add_argument("--agents", nargs="*", default=[], help="member ids; none means the leader alone")
     s.add_argument("--reason", required=True)
+    g = sub.add_parser("graph", help="the persistent project graph: query it first, update it when your work is done")
+    gs = g.add_subparsers(dest="graph_cmd", required=True)
+    gs.add_parser("status", help="is the graph usable, and which files changed since it was built")
+    s = gs.add_parser("update", help="re-index the changed files in your scope and refresh the graphs")
+    s.add_argument("--task")
+    s.add_argument("--path", action="append", default=[], help="limit to a file or glob; repeat per path")
+    s.add_argument("--all", action="store_true", help="orchestrator or human: every team's files")
+    s = gs.add_parser("query", help="a small subgraph relevant to a question")
+    s.add_argument("text")
+    s.add_argument("--limit", type=int, default=8)
+    s.add_argument("--budget", type=int, help="cap the answer at about N tokens")
+    for name in ("explain", "callers"):
+        s = gs.add_parser(name)
+        s.add_argument("ref")
+    s = gs.add_parser("path")
+    s.add_argument("a")
+    s.add_argument("b")
+    s = gs.add_parser("impact", help="what a change to a file, symbol or endpoint can reach")
+    s.add_argument("ref")
+    s.add_argument("--depth", type=int, default=3)
+    gs.add_parser("communities")
+    for name in ("query", "explain", "callers", "path", "impact", "communities"):
+        gs.choices[name].add_argument("--project", action="store_true", help="the project graph, not your team's")
+    for name in sorted(GRAPH_HUMAN_ONLY):
+        s = gs.add_parser(name, help="human operator only")
+        if name == "ingest":
+            s.add_argument("file", help="a graph-view graph.json")
     s = sub.add_parser("add-evidence")
     s.add_argument("issue")
     s.add_argument("--evidence", required=True, help="JSON list or @file")
@@ -182,6 +247,34 @@ def _actor(engine, wf):
     if os.environ.get("MTO_AGENT"):
         raise MtoError("agent context without a token; agents cannot act as the human operator")
     return USER
+
+
+def _graph_command(e, actor, wf, args, home):
+    cmd = args.graph_cmd
+    if cmd in GRAPH_HUMAN_ONLY and actor.role != "user":
+        raise MtoError(f"`mto graph {cmd}` is reserved for the human operator")
+    if cmd == "status":
+        return e.graph_status(actor, wf)
+    if cmd == "update":
+        return e.graph_update(actor, wf, task_id=args.task, paths=args.path, everything=args.all)
+    asks = {"query": lambda: {"text": args.text, "limit": args.limit, "budget": args.budget},
+            "explain": lambda: {"ref": args.ref}, "callers": lambda: {"ref": args.ref},
+            "path": lambda: {"a": args.a, "b": args.b}, "impact": lambda: {"ref": args.ref, "depth": args.depth},
+            "communities": lambda: {}}
+    if cmd in asks:
+        return e.graph_query(actor, wf, "search" if cmd == "query" else cmd, project=args.project, **asks[cmd]())
+    svc = e._graph(wf)
+    if cmd == "init":
+        return svc.init()
+    if cmd == "rebuild":
+        return svc.rebuild()
+    if cmd == "recover":
+        return svc.recover()
+    if cmd == "graph_view":
+        return svc.run_graph_view()
+    if cmd == "ingest":
+        return svc.ingest(_read_json(args.file))
+    return {"hooks": install_git_hook(svc.root, home)}
 
 
 def _workflow_id(store):
@@ -272,12 +365,23 @@ def report_markdown(engine, wf):
 
 
 def dispatch(args, engine, store, home):
+    if args.cmd == "teams":
+        return {"teams": library_teams(), "usage": "mto init --teams [mobile,backend,qa] --objective \"...\""}
+    if args.cmd == "install":
+        return install_skills(args.platform, args.scope, project=Path.cwd(), target=args.target, dry_run=args.dry_run)
     if args.cmd == "init":
-        cfg = load_config(args.config)
-        wf = engine.create_workflow(cfg, objective=args.objective)
-        return {"workflow": wf, "state": engine.workflow(wf)["state"], "home": str(home),
-                "plugins": cfg["runtime"].get("plugins", {}),
-                "next": "run `mto run` to start the orchestrator"}
+        teams, mode, objective = None, "config", args.objective
+        if args.request is not None:
+            teams, found, mode = parse_request(args.request)
+            objective = args.objective or found
+        elif args.teams:
+            teams, mode = parse_team_list(args.teams), "list"
+        cfg = (inline_config(config_for_teams(teams, objective or "", Path(args.workspace or ".").resolve()), Path.cwd())
+               if teams else load_config(args.config))
+        wf = engine.create_workflow(cfg, objective=objective)
+        return {"workflow": wf, "state": engine.workflow(wf)["state"], "home": str(home), "mode": mode,
+                "teams": teams or [t["id"] for t in cfg["teams"]], "objective": objective or "",
+                "plugins": cfg["runtime"].get("plugins", {}), "next": "run `mto run` to start the orchestrator"}
     wf = _workflow_id(store)
     actor = _actor(engine, wf)
     if args.cmd in HUMAN_ONLY and actor.role != "user":
@@ -348,6 +452,8 @@ def dispatch(args, engine, store, home):
                                   _json_arg(args.details), reasons=args.reason)
     if args.cmd == "allocate":
         return e.allocate(actor, wf, args.team, args.agents, args.reason)
+    if args.cmd == "graph":
+        return _graph_command(e, actor, wf, args, home)
     if args.cmd == "add-evidence":
         return e.add_evidence(actor, wf, args.issue, _json_arg(args.evidence))
     if args.cmd == "start-revision":
@@ -388,6 +494,10 @@ def main(argv=None):
     try:
         if args.cmd in HUMAN_ONLY and (os.environ.get("MTO_AGENT") or os.environ.get("MTO_TOKEN")):
             raise MtoError(f"`mto {args.cmd}` is reserved for the human operator")
+        if args.cmd in ("teams", "install"):  # they need no workflow, so they leave no state folder behind
+            result = dispatch(args, None, None, None)
+            _out(result)
+            return 0
         home = _home()
         store = Store(home / "state.db")
         from .workflow import Engine

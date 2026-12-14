@@ -51,6 +51,7 @@ class ClaudeLauncher:
         self.home = Path(home)
         self.claude = os.environ.get("MTO_CLAUDE_BIN") or runtime.get("claude_bin") or "claude"
         self.workspace = str(Path(runtime.get("workspace") or os.getcwd()).resolve())
+        self.graph = bool((config.get("graph") or {}).get("enabled"))
         self.permission_mode = runtime.get("permission_mode", "acceptEdits")
         self.allowed = runtime.get("allowed_tools") or list(DEFAULT_ALLOWED)
         self.extra_args = runtime.get("extra_args") or []
@@ -93,6 +94,8 @@ class ClaudeLauncher:
                    MTO_PYTHON=sys.executable,
                    PATH=str(PLUGIN_ROOT / "bin") + os.pathsep + env.get("PATH", ""))
         env.update(self.agent_env.get(agent_id, {}))
+        if self.graph:
+            env["MTO_GRAPH"] = "1"
         return env
 
     def spawn(self, cmd, env, stdout, stderr):
@@ -105,9 +108,35 @@ def _section(title, body, intro=""):
     return f"## {title}\n\n{intro}{body}\n" if body else ""
 
 
-def _team_rules(team, role):
+GRAPH_RULES = (
+    "- This project keeps a persistent knowledge graph. Work graph first, source second: `mto graph status`, then "
+    "`mto graph query \"<what you need>\"` (also `explain <node>`, `path <a> <b>`, `callers <node>`, `impact <file>`), and "
+    "read only the files the answer names. Never read graph.json, the registry or a whole report, and never write under "
+    "outputs/: the service does.",
+    "- Read the source before you change it. Inspect it whenever the graph is stale, uncertain or silent, and before a "
+    "security or architecture decision. INFERRED relationships are leads, not facts.",
+    "- Before you change an API, a schema or a shared component, run `mto graph impact <file or node>` and tell your leader "
+    "what else it reaches. The orchestrator assigns work to other teams.",
+    "- When your changes are done run `mto graph update [--task T-n]`. `complete-work` is refused while files your team owns "
+    "are stale, and your deliverable's `graph_update` (`{\"status\": ..., \"reason\": ...}`) is checked against the graph: "
+    "UP_TO_DATE or INCREMENTAL_UPDATE_COMPLETED only when true, otherwise PARTIALLY_UPDATED, UPDATE_PENDING, "
+    "UPDATE_FAILED or FULL_REBUILD_REQUIRED with the reason.")
+GRAPH_LEADER = ("- You make sure your members follow this: new agents get the graph commands from you before they start, "
+                "and nothing is handed off with graph updates pending unless the deliverable says why.")
+GRAPH_ORCHESTRATOR = (
+    "The project has persistent graphs (`mto graph status`, `query`, `impact`). A `graph_impact` notice lists the teams a "
+    "graph update affects: assign them work with `mto request-revision` or TEAM_STATUS, and never change their work "
+    "yourself. Run `mto graph update --all` only when `mto graph status` shows stale files nobody owns.")
+
+
+def clear_graph_flag(home, agent_id):
+    """A new activation starts without the graph-first nudge having been shown."""
+    (Path(home) / "graph_flags" / agent_id).unlink(missing_ok=True)
+
+
+def _team_rules(team, role, graph=False):
     """What the engine and the guard enforce for this team, so agents learn it before a refusal."""
-    rules = []
+    rules = [*GRAPH_RULES, *([GRAPH_LEADER] if role == "leader" else [])] if graph else []
     if team.get("write_scope"):
         rules.append(f"- You may only edit files matching {team['write_scope']}. Edits elsewhere are refused: "
                      "report the problem instead of changing another team's work.")
@@ -185,7 +214,8 @@ def render_system_prompt(engine, wf, agent):
             or "- (no members: the leader does the work)",
             criteria="\n".join(f"- {c['id']}: {c['text']}" for c in graph.criteria(tid)) or "- (none)",
             team_instructions=_section("Team instructions", team.get("instructions")),
-            team_rules=_section("Enforced rules for your team", "\n".join(_team_rules(team, agent["role"]))),
+            team_rules=_section("Enforced rules for your team",
+                                "\n".join(_team_rules(team, agent["role"], graph.graph_enabled))),
         )
     else:
         own = graph.config.get("orchestrator") or {}
@@ -194,7 +224,8 @@ def render_system_prompt(engine, wf, agent):
         values["teams"] = "\n".join(
             f"- {t}: {graph.teams[t].get('name', t)} (depends on: {', '.join(graph.deps[t]) or 'nothing'})"
             for t in graph.order)
-    values["extra"] = own.get("instructions", "")
+    values["extra"] = "\n\n".join(t for t in (own.get("instructions", ""), GRAPH_ORCHESTRATOR
+                                               if graph.graph_enabled and agent["role"] == "orchestrator" else "") if t)
     resolved = (graph.config.get("runtime") or {}).get("plugins") or {}
     available = "available; load its skills with the Skill tool before relying on the summaries under Skills"
     missing = ("not installed on this machine; work from the summaries under Skills, "
@@ -268,6 +299,10 @@ class Runner:
             self.e._reconcile(self.wf)
 
     def _prompt(self, agent, resume):
+        brief = self.e.graph_brief(self.wf, agent)
+        return f"{self._base_prompt(agent, resume)}\n\n{brief}" if brief else self._base_prompt(agent, resume)
+
+    def _base_prompt(self, agent, resume):
         if agent["run_state"] == "interrupted":
             return ("Your previous run was interrupted before it finished. Rebuild your position from the "
                     "persisted state: `mto inbox`, `mto inbox --recent 20` (messages you already read), and for "
@@ -281,6 +316,7 @@ class Runner:
         aid = agent["agent_id"]
         run_dir = self.home / "agents" / aid
         run_dir.mkdir(parents=True, exist_ok=True)
+        clear_graph_flag(self.home, aid)
         system_file = run_dir / "system.md"
         system_file.write_text(render_system_prompt(self.e, self.wf, agent), encoding="utf-8")
         resume = bool(agent["session_id"])

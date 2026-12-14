@@ -1,6 +1,7 @@
 """Protocol constants, workflow configuration and the team dependency graph."""
 import copy
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -172,6 +173,92 @@ def inline_config(config, base):
     return config
 
 
+LIFECYCLE = ["planning", "design", "backend", "mobile", "qa", "security", "devops", "technical_lead"]
+PARALLEL_GROUPS = [["design", "backend"], ["qa", "security"]]
+REQUIRED_GATES = ["qa", "security"]
+TEAM_ALIASES = {"testing": "qa", "tests": "qa", "test": "qa", "tech-lead": "technical-lead", "lead": "technical-lead",
+                "ui": "design", "ux": "design", "ops": "devops", "cicd": "devops", "ci-cd": "devops", "plan": "planning",
+                "api": "backend", "app": "mobile", "technical-lead": "technical_lead"}
+
+
+def library_teams():
+    """The teams the plugin ships, in lifecycle order, with what each is for and what it depends on."""
+    found = {p.parent.name: json.loads(p.read_text(encoding="utf-8")) for p in TEAM_LIBRARY.glob("*/team.json")}
+    order = [t for t in LIFECYCLE if t in found] + sorted(set(found) - set(LIFECYCLE))
+    return [{"team": t, "name": found[t].get("name", t), "depends_on": found[t].get("depends_on") or [],
+             "responsibilities": found[t].get("responsibilities", "")[:160]} for t in order]
+
+
+def _team_id(word, library):
+    word = word.replace("_", "-")
+    team = word.replace("-", "_") if word.replace("-", "_") in library else TEAM_ALIASES.get(word, word).replace("-", "_")
+    return team if team in library else None
+
+
+def parse_request(raw):
+    """What the user typed after /organized-teams as (teams, objective, mode).
+
+    A bracketed list picks teams and the rest is the objective; only team names also picks teams; nothing or `all`
+    and any general idea, addition or update run every team in the original sequence with the text as objective.
+    """
+    library = [t["team"] for t in library_teams()]
+    text = str(raw or "").strip()
+    if text.startswith("["):
+        end = text.find("]")
+        if end < 0:
+            raise MtoError("the team list has no closing ]")
+        return parse_team_list(text[1:end]), text[end + 1:].strip(), "list"
+    words = [w for w in re.split(r"[\s,]+", text.lower()) if w]
+    if not words:
+        return library, "", "all"
+    if words[0] == "all":
+        return library, text.split(None, 1)[1].strip() if len(words) > 1 else "", "all"
+    if all(_team_id(w, library) for w in words):
+        return parse_team_list(text), "", "list"
+    return library, text, "free-text"
+
+
+def parse_team_list(text):
+    """'[mobile, backend qa]', 'testing, ui' or 'all' as library team ids, in the order given."""
+    library = [t["team"] for t in library_teams()]
+    words = [w for w in re.split(r"[\s,\[\]]+", str(text).lower()) if w]
+    if words == ["all"]:
+        return library
+    chosen, unknown = [], []
+    for word in words:
+        team = _team_id(word, library)
+        if team is None:
+            unknown.append(word)
+        elif team not in chosen:
+            chosen.append(team)
+    if unknown:
+        raise MtoError(f"unknown team {', '.join(unknown)}; available: {', '.join(library)}")
+    if not chosen:
+        raise MtoError("name at least one team, for example [mobile,backend,qa], or all")
+    return chosen
+
+
+def config_for_teams(teams, objective="", workspace="."):
+    """A workflow config for these library teams only: dependencies on teams that are not in the run are dropped."""
+    wanted = {t["team"]: t["depends_on"] for t in library_teams()}
+    entries = []
+    for team in teams:
+        kept = [d for d in wanted[team] if d in teams]
+        gone = [d for d in wanted[team] if d not in teams]
+        entry = {"use": team}
+        if gone:
+            entry["depends_on"] = kept
+            entry["instructions"] = (
+                f"This run does not include: {', '.join(gone)}. Their approved deliverables do not exist, so take your inputs "
+                "from the repository, the project graph (`mto graph query`) and the objective. List what you assumed under "
+                "`assumptions`. Do not wait for those teams and do not report issues against them.")
+        entries.append(entry)
+    return {"workflow": {"objective": objective}, "runtime": {"workspace": str(workspace)},
+            "graph": {"enabled": True, "graph_view": "auto"}, "teams": entries,
+            "parallel_groups": [g for g in PARALLEL_GROUPS if all(t in teams for t in g)],
+            "required_gates": [g for g in REQUIRED_GATES if g in teams]}
+
+
 def load_config(path):
     path = Path(path).resolve()
     return inline_config(json.loads(path.read_text(encoding="utf-8")), path.parent)
@@ -242,6 +329,7 @@ class Graph:
                     raise MtoError(f"config: team {tid} depends on unknown team {dep}")
             self.deps[tid] = deps
         self._check_oversight()
+        self.graph_enabled = bool((config.get("graph") or {}).get("enabled"))
         cycle = _find_cycle(self.deps)
         if cycle:
             raise MtoError("config: circular dependency " + " -> ".join(cycle))

@@ -9,6 +9,7 @@
     "permission_mode": "acceptEdits",
     "allowed_tools": ["Read", "Grep", "Glob", "Edit", "Write", "Bash"]
   },
+  "graph": {"enabled": true, "graph_view": "auto"},
   "limits": {
     "max_revision_cycles": 3,
     "max_review_rounds": 3,

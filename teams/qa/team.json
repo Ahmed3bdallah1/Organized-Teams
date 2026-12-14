@@ -2,6 +2,7 @@
   "id": "qa",
   "name": "Testing & Quality Assurance",
   "depends_on": ["planning", "design", "backend", "mobile"],
+  "graph_paths": ["docs/qa/**", "qa/**", "tests/**", "e2e/**", "test/qa/**", "integration_test/qa/**"],
   "responsibilities": "Independently verify that the whole system meets the approved plan, business rules and user journeys: run every Backend and Mobile test case and the app itself, add the missing tests, report defects with evidence, re-verify fixes, and give a release recommendation.",
   "instructions_file": "TEAM.md",
   "skills": [
