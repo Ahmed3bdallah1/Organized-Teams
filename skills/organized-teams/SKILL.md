@@ -1,7 +1,7 @@
 ---
-name: orchestrate
-description: Run a project with several agent teams (for example architecture, backend, frontend, QA) that work in dependency order under one main orchestrator, with enforced team isolation, versioned handoffs and revision loops. Use when the user wants multi-team agent orchestration, wants to set up teams and their responsibilities, or asks to start, monitor or resume a team workflow.
-argument-hint: "[path to team-workflow.json]"
+name: organized-teams
+description: Start a project with agent teams under one main orchestrator: the whole set for a new product or SaaS (planning, design, backend, mobile, QA, security, DevOps, technical lead), a chosen list such as [mobile,backend,qa], or one team alone for a developer who owns one part. Teams work in dependency order with enforced isolation, versioned handoffs, revision loops and a persistent project graph.
+argument-hint: "[all | team list such as [mobile,backend,qa] | one team | path to a workflow.json]"
 ---
 
 # Multi-team orchestration
@@ -10,7 +10,28 @@ You are the human operator's console. The Main Orchestrator, team leaders and me
 
 The CLI is `mto` (on PATH while this plugin is enabled). If it is not found, use `python "${CLAUDE_PLUGIN_ROOT}/engine/mto_main.py"` instead. State lives in `./.mto/` of the project (override with `MTO_HOME`).
 
-## 1. Define the teams
+## 1. Choose the teams
+
+Pass what the user typed after the command, unchanged, to `mto init --request`. The CLI decides, so the same input always does the same thing:
+
+| The user typed | What runs |
+|---|---|
+| A general idea, an addition or an update: `a marketplace for freelance designers`, `add loyalty points` | Every team in the original sequence (planning, then design with backend, mobile, QA with security, DevOps, technical lead). The text is the objective |
+| Nothing, or `all` (optionally followed by text) | The same |
+| `[mobile,backend,qa]`, optionally followed by text | Only those teams, in dependency order. The text is the objective |
+| Team names only: `mobile backend` | Only those teams |
+
+```bash
+mto init --request "<exactly what the user typed>" --workspace .
+```
+
+The output names `mode` (`all`, `list`, `free-text`), `teams` and `objective`. Tell the user in one line which teams will run and for what before you start `mto run`. If they chose teams but gave no objective, ask for it once; never invent one. For an existing project the sequence is the same: the Planning team stores the change as a new plan version, and the project graph under `outputs/` is reused, not rebuilt.
+
+Single-team skills (`/organized-teams:mobile`, or `/organized-teams-mobile` in Cursor and Antigravity) run `mto init --teams mobile --objective "<text>"`. A path to a workflow json: `mto init --config <path>`. `mto teams` lists the library and each team's dependencies.
+
+In a partial run each team keeps its dependencies on the other chosen teams (mobile still waits for backend if both are chosen) and drops the rest. The teams are told which teams are not in the run, so they work from the repository, the project graph and the objective instead of upstream deliverables. The Main Orchestrator still approves every deliverable. QA and Security are mandatory gates only when they are in the run. Run from the project folder, or pass `--workspace <folder>`.
+
+### Custom teams (advanced)
 
 If the user gave a config path, read it. Otherwise collect, for each team:
 - `id`, `name`, `responsibilities`
@@ -33,7 +54,7 @@ Ask which independent teams may run at the same time (`parallel_groups`); teams 
 ## 3. Start
 
 ```bash
-mto init --config team-workflow.json
+mto init --request "<what the user typed>" --workspace .   # or: mto init --config team-workflow.json
 mto run
 ```
 

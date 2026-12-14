@@ -1,11 +1,14 @@
 {
-  "name": "organized-teams-local",
-  "owner": {"name": "local"},
+  "name": "organized-teams-marketplace",
+  "owner": {
+    "name": "Ahmed3bdallah1"
+  },
   "plugins": [
     {
-      "name": "Organized-Teams",
+      "name": "organized-teams",
       "source": "./",
       "description": "Hierarchical multi-team agent orchestration with an enforced cross-team gateway."
     }
-  ]
+  ],
+  "description": "Organized-Teams: a main orchestrator, team leaders and specialists as separate agents with an enforced message gateway."
 }

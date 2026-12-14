@@ -10,7 +10,10 @@ import os
 import sys
 from pathlib import Path
 
-from .model import USER, MtoError, load_config
+from .install import FOLDERS, install_skills
+from .model import (
+    USER, MtoError, config_for_teams, inline_config, library_teams, load_config, parse_request, parse_team_list,
+)
 from .store import Store
 
 HUMAN_ONLY = {"init", "run", "resolve", "log"}
@@ -62,9 +65,19 @@ def build_parser():
     p = argparse.ArgumentParser(prog="mto", description="Hierarchical multi-team orchestration")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    s = sub.add_parser("init", help="create a workflow from a team config (human)")
-    s.add_argument("--config", required=True)
+    s = sub.add_parser("init", help="create a workflow from a team config or a list of library teams (human)")
+    which = s.add_mutually_exclusive_group(required=True)
+    which.add_argument("--config")
+    which.add_argument("--teams", help="library teams to run, for example [mobile,backend,qa], mobile, or all")
+    which.add_argument("--request", help="exactly what the user typed after /organized-teams: a list, or a general idea")
     s.add_argument("--objective")
+    s.add_argument("--workspace", help="project folder for --teams (default: the current folder)")
+    sub.add_parser("teams", help="list the library teams, what each is for and what it depends on")
+    s = sub.add_parser("install", help="copy the skills into Claude Code, Cursor or Antigravity skill folders")
+    s.add_argument("--platform", required=True, choices=sorted(FOLDERS))
+    s.add_argument("--scope", default="project", choices=["project", "user"])
+    s.add_argument("--target", help="skill folder to write to instead of the tool's default")
+    s.add_argument("--dry-run", action="store_true")
     s = sub.add_parser("run", help="run agents until no work is left (human)")
     s.add_argument("--max-parallel", type=int)
     s.add_argument("--once", action="store_true", help="one scheduling pass, then exit")
@@ -352,12 +365,23 @@ def report_markdown(engine, wf):
 
 
 def dispatch(args, engine, store, home):
+    if args.cmd == "teams":
+        return {"teams": library_teams(), "usage": "mto init --teams [mobile,backend,qa] --objective \"...\""}
+    if args.cmd == "install":
+        return install_skills(args.platform, args.scope, project=Path.cwd(), target=args.target, dry_run=args.dry_run)
     if args.cmd == "init":
-        cfg = load_config(args.config)
-        wf = engine.create_workflow(cfg, objective=args.objective)
-        return {"workflow": wf, "state": engine.workflow(wf)["state"], "home": str(home),
-                "plugins": cfg["runtime"].get("plugins", {}),
-                "next": "run `mto run` to start the orchestrator"}
+        teams, mode, objective = None, "config", args.objective
+        if args.request is not None:
+            teams, found, mode = parse_request(args.request)
+            objective = args.objective or found
+        elif args.teams:
+            teams, mode = parse_team_list(args.teams), "list"
+        cfg = (inline_config(config_for_teams(teams, objective or "", Path(args.workspace or ".").resolve()), Path.cwd())
+               if teams else load_config(args.config))
+        wf = engine.create_workflow(cfg, objective=objective)
+        return {"workflow": wf, "state": engine.workflow(wf)["state"], "home": str(home), "mode": mode,
+                "teams": teams or [t["id"] for t in cfg["teams"]], "objective": objective or "",
+                "plugins": cfg["runtime"].get("plugins", {}), "next": "run `mto run` to start the orchestrator"}
     wf = _workflow_id(store)
     actor = _actor(engine, wf)
     if args.cmd in HUMAN_ONLY and actor.role != "user":
@@ -470,6 +494,10 @@ def main(argv=None):
     try:
         if args.cmd in HUMAN_ONLY and (os.environ.get("MTO_AGENT") or os.environ.get("MTO_TOKEN")):
             raise MtoError(f"`mto {args.cmd}` is reserved for the human operator")
+        if args.cmd in ("teams", "install"):  # they need no workflow, so they leave no state folder behind
+            result = dispatch(args, None, None, None)
+            _out(result)
+            return 0
         home = _home()
         store = Store(home / "state.db")
         from .workflow import Engine

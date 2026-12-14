@@ -2,6 +2,86 @@
 
 A Claude Code plugin for hierarchical multi-team agent work: one Main Orchestrator, one leader per team, and specialist members. Teams run in dependency order, hand off versioned deliverables, and send problems back upstream only through the orchestrator. The rules are enforced in code (a message gateway, a state machine and a tool guard), not just stated in prompts.
 
+## Requirements
+
+- **Claude Code CLI, installed and signed in.** Every agent is a headless `claude -p` process, so this is required in Cursor and Antigravity too: they only host the skills. Run `claude` once in a terminal and sign in. If `claude` is not on PATH, set `runtime.claude_bin` in the config or the `MTO_CLAUDE_BIN` environment variable.
+- **Python 3.10 or newer** (tested on 3.12). The engine uses only the standard library.
+- **Git** is recommended: the graph respects `.gitignore` and records the branch and commit.
+- Optional: `pip install graphifyy` adds the graph-view merge (see `docs/GRAPH.md`).
+
+## Install
+
+### Claude Code (recommended)
+
+```
+/plugin marketplace add Ahmed3bdallah1/Organized-Teams
+/plugin install organized-teams@organized-teams-marketplace
+```
+
+That gives you the skills `/organized-teams:organized-teams`, `/organized-teams:mobile` and one per team, and puts the `mto` command on PATH while the plugin is enabled. To try it from a checkout for one session instead:
+
+```
+git clone https://github.com/Ahmed3bdallah1/Organized-Teams.git
+claude --plugin-dir ./Organized-Teams
+```
+
+### Cursor and Antigravity
+
+These tools host the skills; the agents still run through the Claude Code CLI above. Clone once, then copy the skills into your project (run this from your project folder):
+
+```
+git clone https://github.com/Ahmed3bdallah1/Organized-Teams.git
+python <path-to>/Organized-Teams/engine/mto_main.py install --platform cursor
+python <path-to>/Organized-Teams/engine/mto_main.py install --platform antigravity
+```
+
+| Tool | Project install (default) | `--scope user` (all projects) | Commands |
+|---|---|---|---|
+| Cursor | `.cursor/skills/` | `~/.cursor/skills/` | `/organized-teams`, `/organized-teams-mobile`, ... |
+| Antigravity | `.agents/skills/` | `~/.agents/skills/` | `/organized-teams`, `/organized-teams-mobile`, ... |
+| Claude Code, without the plugin | `.claude/skills/` | `~/.claude/skills/` | the same standalone names |
+
+For Claude Code without the plugin system the same installer works: `python <path-to>/Organized-Teams/engine/mto_main.py install --platform claude`. `--dry-run` shows what would be written. The installer only writes folders named `organized-teams*`, never touches anyone else's skills, and replaces the plugin-only variable with the absolute path of your clone, so keep the clone where it is. In a copy, the namespaced form `/organized-teams:mobile` becomes `/organized-teams-mobile`.
+
+What is and is not verified for these two tools:
+- **Antigravity** paths come from its official skills page (workspace `.agents/skills/`, global `~/.agents/skills/` or `~/.gemini/config/skills/`). The page also lists `agy plugin install https://github.com/Ahmed3bdallah1/Organized-Teams`; I did not test that with this repository, so use the installer. A forum report says global skills are not always found on Windows, so prefer the project install there.
+- **Cursor**: its docs page could not be read (it redirected to another host). The `.cursor/skills/` folder comes from search-result summaries of Cursor's docs, which also say Cursor reads `.claude/skills/`. If the skills do not appear, install with `--platform claude` instead.
+- I could not run either tool here, so the copy step is tested but the tools' discovery of the copied skills is not.
+
+### Any other agent tool, or just a terminal
+
+```
+git clone https://github.com/Ahmed3bdallah1/Organized-Teams.git
+python Organized-Teams/engine/mto_main.py init --request "a marketplace for freelance designers" --workspace .
+python Organized-Teams/engine/mto_main.py run
+```
+
+Add `Organized-Teams/bin` to PATH to type `mto` instead of the long form.
+
+## Run it
+
+| You type | What runs |
+|---|---|
+| `/organized-teams:organized-teams a marketplace for freelance designers` | A general idea, an addition or an update: **every team in the original sequence** (planning, then design with backend, mobile, QA with security, DevOps, technical lead). Your text is the objective |
+| `/organized-teams:organized-teams` or `... all` | The same, with no objective yet (it asks once) |
+| `/organized-teams:organized-teams [mobile,backend,qa] build the checkout` | **Only those teams**, in dependency order. The text after the list is the objective. Type a space between the command and the `[`. Team names like `testing`, `ui`, `ops`, `api` and `tech-lead` also work |
+| `/organized-teams:mobile fix the login screen` | **One team alone**; the same for `:planning`, `:design`, `:backend`, `:qa`, `:security`, `:devops`, `:technical-lead` |
+
+If the short `/organized-teams` form is not recognised in your Claude Code version, use the full name. The skill reads your input with `mto init --request "<what you typed>"`: a bracketed list, or only team names, picks teams; anything else is a general idea and runs the full sequence. For an existing project the sequence is the same: the Planning team stores the change as a new plan version and the project graph under `outputs/` is reused.
+
+What happens next:
+
+1. The skill tells you which teams will run and for what objective, then starts `mto run`, which wakes agents until no work is left. Every agent activation is a separate Claude Code run and costs usage; a full run is large.
+2. The Main Orchestrator plans; each team leader runs its team; every deliverable is reviewed and approved by the orchestrator before the next team starts.
+3. You follow it with `mto status`, `mto report` (progress and one next action first) and `mto log --limit 30`. When something needs you (a limit reached, a critical security finding) it shows under "Needs you" with the exact `mto resolve ESC-n --action ...` command.
+4. At the end `mto report` is the consolidated result. State lives in `.mto/` (add it to `.gitignore`); the plans and graphs live in `outputs/` (add `graphify-out/` to `.gitignore` if you use graph-view).
+
+In a partial run each team keeps its dependencies on the other chosen teams and drops the rest. It is told which teams are not in the run, so it works from the repository, the project graph and your objective, and records its assumptions. QA and Security are mandatory gates only when they are in the run.
+
+## How it works
+
+The rest of this file is the design: why one process per agent, the routes and rules the code enforces, the files, the configuration and the tests.
+
 ## Why this runtime design
 
 Checked against the installed Claude Code (2.1.335):
@@ -18,7 +98,7 @@ There was no earlier orchestration, agent or team setup under `~/.claude` to pre
 
 ```mermaid
 flowchart TB
-    U([Human operator<br/>/Organized-Teams:orchestrate]) -- init / run / resolve --> R
+    U([Human operator<br/>/organized-teams]) -- init / run / resolve --> R
     subgraph Engine [mto engine: SQLite state, single source of truth]
         R[Runner<br/>wakes agents with unread mail] --- GW{{Message gateway<br/>identity + routing policy}}
         GW --- SM[Workflow state machine<br/>deliverables, issues, revisions, limits]
@@ -107,7 +187,7 @@ ORCHESTRATOR --HANDOFF(revalidation)--> Team B leader --review-upstream --resolv
 | Path | Purpose |
 |---|---|
 | `.claude-plugin/plugin.json`, `marketplace.json` | Plugin manifest; local marketplace so `/plugin install` works |
-| `skills/orchestrate/SKILL.md` | `/Organized-Teams:orchestrate`: the human operator's console |
+| `skills/organized-teams/SKILL.md`, `skills/<team>/SKILL.md` | `/organized-teams`: the human operator's console for a whole project, a chosen list of teams or one team; one small skill per team (`/organized-teams:mobile`) that runs that team alone |
 | `engine/mto/store.py` | SQLite persistence (WAL, explicit transactions, audit events) |
 | `engine/mto/model.py` | Protocol constants, states, config validation, dependency graph, cycle detection |
 | `engine/mto/gateway.py` | Cross-team message gateway: tokens, routing policy, inboxes |
@@ -124,21 +204,7 @@ ORCHESTRATOR --HANDOFF(revalidation)--> Team B leader --review-upstream --resolv
 | `templates/smoke-test.json` | 2-team Haiku workflow for a first live run |
 | `tests/` | Scenario, runner, CLI and guard tests |
 
-## Setup and activation
-
-Requirements: Python 3.9+ (standard library only) and a signed-in Claude Code CLI.
-
-1. Install the plugin. In a Claude Code session:
-   ```
-   /plugin marketplace add <path-to-this-folder>
-   /plugin install Organized-Teams@organized-teams-local
-   ```
-   Or, for one CLI session: `claude --plugin-dir <path-to-this-folder>`.
-2. Make sure the headless CLI is signed in: run `claude` in a terminal once and sign in. If `claude` is not on PATH, set `runtime.claude_bin` in the config or the `MTO_CLAUDE_BIN` environment variable.
-3. In your project, run `/Organized-Teams:orchestrate` and describe your teams, or write `team-workflow.json` from the example.
-4. `mto init --config team-workflow.json`, then `mto run`.
-
-### Config reference
+## Config reference
 
 | Key | Meaning |
 |---|---|
@@ -169,7 +235,7 @@ Requirements: Python 3.9+ (standard library only) and a signed-in Claude Code CL
 | `required_gates` | Top-level list of team ids (for example `["qa", "security"]`) the project cannot release without. Each must exist and have a `release_gate`, every `production_release` team must depend on them, and `finalize` is refused unless each has an approved clean or warnings outcome. |
 | `teams[].production_release` | Marks the team that releases to production (DevOps). The config is rejected unless it comes after every `required_gates` team. |
 
-### CLI by role
+## CLI by role
 
 | Role | Commands |
 |---|---|
