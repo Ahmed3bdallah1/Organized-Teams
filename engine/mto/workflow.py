@@ -14,7 +14,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .gateway import Gateway
-from . import secretscan
+from . import graph_query, secretscan
+from .graph_core import STATUSES as GRAPH_STATUSES, GraphService, graph_name
 from .model import (
     CONDENSED_FIELDS, DELIVERABLE_FIELDS, IN_REVISION, NON_EMPTY_FIELDS, ORCHESTRATOR, SETTLED, SEVERITIES, STAGES,
     gate_outcomes,
@@ -187,7 +188,149 @@ class Engine:
                 "execution_order": graph.order,
                 "parallel_groups": [sorted(g) for g in graph.parallel_groups],
             }, action="PLAN: write per-team instructions, then run `mto plan --file plan.json`")
+        if self.graph_service(wf):
+            self.graph_service(wf).init()
         return wf
+
+    # Project graph
+
+    def graph_service(self, wf):
+        """The persistent project graph for this workflow, or None when graphs are not enabled."""
+        graph = self.graph(wf)
+        if not graph.graph_enabled:
+            return None
+        teams = {t: {"paths": spec.get("graph_paths") or []} for t, spec in graph.teams.items()}
+        plan_team = next((t for t, spec in graph.teams.items() if spec.get("produces_plan")), "planning")
+        return GraphService((graph.config.get("runtime") or {}).get("workspace") or ".", teams, plan_team=plan_team,
+                            graph_view=(graph.config.get("graph") or {}).get("graph_view", "off"))
+
+    def _graph(self, wf):
+        svc = self.graph_service(wf)
+        if svc is None:
+            raise MtoError("graphs are not enabled for this workflow (set graph.enabled in the config)")
+        return svc
+
+    @op
+    def graph_status(self, actor, wf):
+        member = actor.role in ("leader", "member")
+        return self._graph(wf).status(actor.team if member else None)
+
+    @op
+    def graph_update(self, actor, wf, task_id=None, paths=None, everything=False):
+        """Bring the graphs up to date with the files in the caller's scope: a team's own, or all for the orchestrator."""
+        member = actor.role in ("leader", "member")
+        if everything and member:
+            raise MtoError("only the orchestrator or the human operator update every team's graph")
+        report = self._graph(wf).update(team=actor.team if member else None, paths=paths or None, task_id=task_id)
+        self.s.event(wf, actor.agent_id, "graph_updated", status=report["status"], task=task_id)
+        if report.get("impacted_teams"):
+            self.gw.deliver(wf, SYSTEM, ORCHESTRATOR, SYSTEM_NOTICE,
+                            context={"kind": "graph_impact", "updated_by": report.get("team") or actor.agent_id,
+                                     "task_id": task_id, "impacted_teams": report["impacted_teams"],
+                                     "changed": report["affected_nodes"]},
+                            action="Check the impact (`mto graph impact <node>`), then assign the affected teams their "
+                                   "work through `mto request-revision` or TEAM_STATUS. Nobody edits another team's files.")
+        return report
+
+    @op
+    def graph_query(self, actor, wf, op, project=False, **kw):
+        """Focused questions over the caller's team graph, or the project graph for the orchestrator or `project`."""
+        asks = {"search": graph_query.search, "explain": graph_query.explain, "path": graph_query.path,
+                "callers": graph_query.callers, "impact": graph_query.impact, "communities": graph_query.communities}
+        if op not in asks:
+            raise MtoError(f"graph query must be one of {sorted(asks)}")
+        team = actor.team if actor.role in ("leader", "member") and not project else None
+        try:
+            return asks[op](self._graph(wf), team=team, **kw)
+        except FileNotFoundError as exc:
+            raise MtoError(str(exc)) from exc
+
+    def graph_brief(self, wf, agent):
+        """Two or three lines for the start of an activation: the graph's state and what to do first."""
+        svc = self.graph_service(wf)
+        if svc is None:
+            return ""
+        team = agent["team_id"] if agent["role"] != "orchestrator" else None
+        status = svc.status(team)
+        head = f"Graph {status['state']}"
+        if status.get("graph_version"):
+            head += f" ({status['graph']} v{status['graph_version']}, project v{status['project_graph_version']})"
+        lines = [head + "."]
+        stale = [r for names in (status.get("stale") or {}).values() for r in names]
+        if status["state"] == "STALE":
+            lines.append(f"{len(stale)} file(s) changed since: {', '.join(stale[:3])}. Run `mto graph update` before you hand off.")
+        elif status["state"] in ("INVALID", "MISSING"):
+            lines.append("Do not trust it: " + "; ".join(status.get("problems") or ["not initialised"]) + ". Tell the orchestrator.")
+        lines.append("Start with `mto graph query \"<what you need>\"`, then read only the files it names. Read source before "
+                     "you change it. Never read graph.json whole.")
+        return "\n".join(lines)
+
+    def _graph_problems(self, wf, tid, content):
+        """The deliverable's graph_update report must be one of the known statuses and true when it claims success."""
+        svc = self.graph_service(wf)
+        if svc is None:
+            return []
+        report = content.get("graph_update")
+        if not isinstance(report, dict):
+            return ["graph_update is required: run `mto graph update`, then report "
+                    "{\"status\": <one of the graph statuses>, \"reason\": <why, unless synchronized>}"]
+        status = report.get("status")
+        if status not in GRAPH_STATUSES:
+            return [f"graph_update.status must be one of {GRAPH_STATUSES}"]
+        if status in ("UP_TO_DATE", "INCREMENTAL_UPDATE_COMPLETED"):
+            now_ = svc.status(tid)
+            if now_["state"] != "CURRENT":
+                names = [r for v in (now_.get("stale") or {}).values() for r in v]
+                return [f"graph_update reports {status} but the graph is {now_['state']}"
+                        + (f" ({', '.join(names[:5])})" if names else "") + "; run `mto graph update`"]
+            return []
+        return [] if str(report.get("reason") or "").strip() else [f"graph_update {status} needs a reason"]
+
+    def _graph_record(self, wf, tid, iid, severity, category, summary, details, refs):
+        """A reported defect or security finding becomes a node linked to its requirement and component."""
+        svc = self.graph_service(wf)
+        if svc is None or not svc.exists():
+            return
+        try:
+            finding = graph_name(tid) == "security"
+            raw = details.get("requirement_ids") or details.get("requirement_id") or ""
+            ids = re.split(r"[,\s]+", raw) if isinstance(raw, str) else [str(r) for r in raw]
+            links = [("violates_requirement", f"req:{r}") for r in ids if r]
+            component = svc.find_node(str(details.get("component") or ""))
+            if component:
+                links.append(("affects", component))
+            svc.add_record(f"{'finding' if finding else 'defect'}:{iid}", "security_finding" if finding else "defect",
+                           summary[:160], owner_team=tid, links=links, status="open",
+                           attrs={"severity": severity, "category": category, "targets": [r["team"] for r in refs]})
+        except Exception as exc:  # noqa: BLE001
+            self.s.event(wf, "engine", "graph_sync_failed", issue=iid, error=str(exc)[:200])
+
+    def _graph_issue_status(self, wf, iid, status):
+        svc = self.graph_service(wf)
+        if svc and svc.exists():
+            for prefix in ("defect", "finding"):
+                svc.set_status(f"{prefix}:{iid}", status)
+
+    def _graph_after_approval(self, wf, tid, d):
+        """An approved plan is stored as a plan version; an approved team's test results become graph nodes."""
+        svc = self.graph_service(wf)
+        if svc is None or not svc.exists():
+            return
+        try:
+            content = d["content"]
+            if self.graph(wf).teams[tid].get("produces_plan"):
+                text = next((((self._artifact_dir(d["deliverable_id"], d["version"]) / a["path"]).read_text(
+                    encoding="utf-8", errors="replace")) for a in d["artifacts"]
+                    if "plan" in a["path"].lower() and a["path"].lower().endswith(".md")), None)
+                svc.persist_plan(content, plan_text=text, deliverable={"id": d["deliverable_id"], "version": d["version"]})
+            runs = [{"id": f"run:{tid}:v{d['version']}:{n}", "kind": "test_run", "label": str(r.get("check"))[:160],
+                     "owner_team": tid, "links": [], "status": str(r.get("result"))[:40], "source": "engine",
+                     "attrs": {"command": r.get("command")}}
+                    for n, r in enumerate(content.get("verification_results") or [], 1) if isinstance(r, dict)]
+            if runs:
+                svc.put_records(runs)
+        except Exception as exc:  # noqa: BLE001
+            self.s.event(wf, "engine", "graph_sync_failed", team=tid, error=str(exc)[:200])
 
     @op
     def plan(self, actor, wf, assignments):
@@ -731,6 +874,7 @@ class Engine:
                           resolution="resolved after revision" if not pending else None)
             if not pending:
                 self.s.event(wf, actor.agent_id, "issue_resolved", issue=iid)
+                self._graph_issue_status(wf, iid, "resolved")
                 self.gw.deliver(wf, SYSTEM, ORCHESTRATOR, SYSTEM_NOTICE,
                                 context={"kind": "issue_resolved", "issue_id": iid, "reporter": actor.team})
             return
@@ -763,6 +907,17 @@ class Engine:
             _, problems = self._based_on(wf, actor.team)
             if problems:
                 raise MtoError("; ".join(problems))
+            svc = self.graph_service(wf)
+            if svc:
+                graph_state = svc.status(actor.team)
+                if graph_state["state"] == "STALE":
+                    names = [r for v in graph_state["stale"].values() for r in v]
+                    raise MtoError(f"graph update pending for {len(names)} file(s) your team owns: {', '.join(names[:5])}. "
+                                   "Run `mto graph update --task <T-n>`, then complete-work again")
+                if graph_state["state"] != "CURRENT":
+                    raise MtoError(f"the graph is {graph_state['state']} "
+                                   f"({'; '.join(graph_state.get('problems') or ['an update is running'])}); "
+                                   "tell the orchestrator before you hand off")
             self._set_team(wf, actor.team, "INTERNAL_REVIEW")
             self.s.event(wf, actor.agent_id, "team_work_completed", team=actor.team)
             self._reconcile(wf)
@@ -895,6 +1050,8 @@ class Engine:
         problems = self._content_problems(wf, tid, content, bool(prior))
         based_on, upstream_problems = self._based_on(wf, tid)
         problems += upstream_problems
+        if isinstance(content, dict):
+            problems += self._graph_problems(wf, tid, content)
         files, file_problems = self._artifact_files(wf, content)
         problems += file_problems
         if self.graph(wf).teams[tid].get("secret_scan"):
@@ -1048,6 +1205,7 @@ class Engine:
             if previous:
                 self._invalidate_downstream(wf, tid, d["version"])
             self._advance_issues(wf, tid, d)
+            self._graph_after_approval(wf, tid, d)
             self._reconcile(wf)
             self._notify_final_review(wf, tid)
 
@@ -1164,6 +1322,7 @@ class Engine:
                                      "evidence_problems": evidence_problems(evidence)},
                             evidence=evidence, action=f"EVALUATE: mto decide-issue {iid}")
             self.s.event(wf, actor.agent_id, "issue_reported", issue=iid, targets=targets)
+            self._graph_record(wf, tid, iid, severity, category, summary, details, refs)
             if severity == "critical" and rules.get("escalate_critical"):
                 # The user hears about it now; the orchestrator already has the ISSUE_REPORT and keeps working.
                 self._escalate(wf, "critical_finding", team=tid, issue=iid, tell_orchestrator=False,
@@ -1224,6 +1383,7 @@ class Engine:
                 self._send_revision_request(wf, self._issue(wf, iid), order[0])
             elif decision == "reject":
                 self.s.update("issues", key, status="rejected", resolution=reason, history=history)
+                self._graph_issue_status(wf, iid, "rejected")
                 self.gw.deliver(wf, ORCHESTRATOR, reporter, "REJECTION", op=True,
                                 context={"issue_id": iid, "reason": reason}, action="CONTINUE")
                 self._unblock_reporter(wf, issue)
@@ -1412,6 +1572,7 @@ class Engine:
                 issue = self._issue(wf, iid)
                 self.s.update("issues", {"workflow_id": wf, "issue_id": iid}, status="dismissed",
                               resolution=f"dismissed by human: {notes}")
+                self._graph_issue_status(wf, iid, "dismissed")
                 self._unblock_reporter(wf, issue)
                 if tid and self.team(wf, tid)["state"] in IN_REVISION:
                     self._set_team(wf, tid, "APPROVED" if self.approved(wf, tid) else "ACTIVE")

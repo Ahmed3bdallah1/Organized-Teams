@@ -242,6 +242,7 @@ class Graph:
                     raise MtoError(f"config: team {tid} depends on unknown team {dep}")
             self.deps[tid] = deps
         self._check_oversight()
+        self.graph_enabled = bool((config.get("graph") or {}).get("enabled"))
         cycle = _find_cycle(self.deps)
         if cycle:
             raise MtoError("config: circular dependency " + " -> ".join(cycle))
