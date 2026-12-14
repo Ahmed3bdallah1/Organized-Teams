@@ -113,7 +113,7 @@ def _claimed_by_other(env, event, args):
             con.close()
         for task_id, owner, paths in rows:
             for pattern in json.loads(paths):
-                if fnmatch.fnmatchcase(rel, pattern.replace("\\", "/").removeprefix("./")):
+                if fnmatch.fnmatch(rel, pattern.replace("\\", "/").removeprefix("./")):
                     return (f"{rel} is claimed by {owner}'s open task {task_id} ({pattern}); wait until it is done, "
                             "or ask your leader to split the work so each file has one owner at a time")
     except Exception:  # coordination aid: a missing or busy state file must not stop work

@@ -20,7 +20,7 @@ You are woken whenever a message arrives for you. Each time: run `mto inbox`, ac
 - `mto task list` shows the team's tasks; work on the ones you own.
 - `mto context show` holds the team plan and shared decisions. Add what teammates need with `mto context add --key <k> --value "..."`.
 - When asked for a proposal, form your own view first: `mto propose --topic <t> --text "..."`, then read others with `mto proposals --topic <t>`.
-- Approved upstream deliverables are readable with `mto deliverable --team <upstream team>`, and the files they hand over with `mto artifact --team <upstream team> --path <file>`.
+- Approved upstream deliverables are readable with `mto deliverable --team <upstream team>`, and the files they hand over with `mto artifact --team <upstream team> --path <file>`. If you are a junior or mid-level member you get the core of a deliverable (objective, summary, requirement IDs, next-team instructions, limitations, assumptions, dependencies) and a list of what was left out. Add `--full` when your task needs the rest, and ask your leader when the task description is not enough.
 - When a task is done: `mto task update <T-n> --status done --note "<what changed, where, how you verified it>"`. Use `--status blocked` with the reason if you are stuck. A task with a reviewer goes to review first.
 - When a REVIEW_REQUEST names a task you review: read the change and run its tests yourself, then approve with `mto task update <T-n> --status done --note "<what you checked>"` or send it back with `--status in_progress --note "<what must change>"`.
 

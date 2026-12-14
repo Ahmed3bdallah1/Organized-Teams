@@ -45,6 +45,9 @@ DELIVERABLE_FIELDS = (
     "known_limitations", "risks", "verification_results", "outstanding_issues",
     "next_team_instructions", "acceptance_criteria_results", "internal_review",
 )
+# What a junior or mid-level member reads of a deliverable unless it asks for all of it.
+CONDENSED_FIELDS = ("objective", "summary", "requirement_ids", "next_team_instructions", "known_limitations",
+                    "assumptions", "dependencies")
 NON_EMPTY_FIELDS = ("objective", "summary", "requirement_ids", "completed_work", "verification_results")
 
 # The completion vocabulary of the global rules, per team state.
@@ -120,6 +123,16 @@ def _inline(entity, base):
         entity["skills"] = skills
 
 
+# Skills every agent of every team carries.
+UNIVERSAL_SKILLS = ("working-discipline", "adhd-reporting")
+
+
+def _with_universal(skills):
+    """Add each universal skill the list does not already hold under that name."""
+    have = {s["name"] for s in skills}
+    return skills + [{"name": n, "text": _read(SHARED_SKILLS / f"{n}.md")} for n in UNIVERSAL_SKILLS if n not in have]
+
+
 def inline_config(config, base):
     """Expand library teams and inline every referenced file, so later edits never change a running workflow."""
     config = copy.deepcopy(config)
@@ -128,10 +141,7 @@ def inline_config(config, base):
     runtime["workspace"] = str(_resolve(runtime.get("workspace") or ".", base).resolve())
     orchestrator = config.setdefault("orchestrator", {})
     _inline(orchestrator, base)
-    skills = orchestrator.get("skills") or []
-    if all(s["name"] != "adhd-reporting" for s in skills):  # everything the human reads follows these rules
-        orchestrator["skills"] = [{"name": "adhd-reporting", "text": _read(SHARED_SKILLS / "adhd-reporting.md")},
-                                  *skills]
+    orchestrator["skills"] = _with_universal(orchestrator.get("skills") or [])
     teams = []
     for entry in config.get("teams") or []:
         team = {}
@@ -153,6 +163,7 @@ def inline_config(config, base):
             merged["skills"] = team["skills"] + overrides["skills"]
         if "leader" in team and "leader" in overrides:
             merged["leader"] = {**team["leader"], **overrides["leader"]}
+        merged["skills"] = _with_universal(merged.get("skills") or [])
         teams.append(merged)
     config["teams"] = teams
     needed = list(dict.fromkeys(p for t in teams for p in t.get("plugins") or []))

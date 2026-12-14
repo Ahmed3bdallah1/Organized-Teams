@@ -16,7 +16,8 @@ from pathlib import Path
 from .gateway import Gateway
 from . import secretscan
 from .model import (
-    DELIVERABLE_FIELDS, IN_REVISION, NON_EMPTY_FIELDS, ORCHESTRATOR, SETTLED, SEVERITIES, STAGES, gate_outcomes,
+    CONDENSED_FIELDS, DELIVERABLE_FIELDS, IN_REVISION, NON_EMPTY_FIELDS, ORCHESTRATOR, SETTLED, SEVERITIES, STAGES,
+    gate_outcomes,
     SYSTEM, SYSTEM_NOTICE, USER, Graph, GatewayDenied, MtoError,
 )
 from .store import dumps, now
@@ -1465,8 +1466,13 @@ class Engine:
     # Read models
 
     @op
-    def deliverable(self, actor, wf, tid, version=None):
-        return self._visible(actor, wf, tid, version)
+    def deliverable(self, actor, wf, tid, version=None, full=False):
+        """Junior and mid-level members read the core of a deliverable unless they ask for all of it."""
+        d = self._visible(actor, wf, tid, version)
+        if full or actor.role != "member" or self._level(wf, actor.team, actor.agent_id) == "senior":
+            return d
+        kept = {k: v for k, v in d["content"].items() if k in CONDENSED_FIELDS}
+        return {**d, "content": kept, "condensed": True, "omitted": sorted(set(d["content"]) - set(kept))}
 
     @op
     def artifact(self, actor, wf, tid, path, version=None):

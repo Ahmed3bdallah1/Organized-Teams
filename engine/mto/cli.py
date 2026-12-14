@@ -161,6 +161,7 @@ def build_parser():
     s.add_argument("--team", required=True)
     s.add_argument("--version", type=int)
     s.add_argument("--history", action="store_true")
+    s.add_argument("--full", action="store_true", help="juniors and mid-level members: every field, not the core")
     s = sub.add_parser("artifact", help="print a file from a deliverable version's snapshot")
     s.add_argument("--team", required=True)
     s.add_argument("--path", required=True)
@@ -373,7 +374,7 @@ def dispatch(args, engine, store, home):
         if args.history:
             e.deliverable(actor, wf, args.team)  # visibility check
             return e.history(wf, args.team)
-        return e.deliverable(actor, wf, args.team, args.version)
+        return e.deliverable(actor, wf, args.team, args.version, full=args.full)
     if args.cmd == "artifact":
         found = e.artifact(actor, wf, args.team, args.path, args.version)
         print(f"# {found['deliverable_id']} v{found['version']} {found['path']} sha256={found['sha256'][:12]}")
