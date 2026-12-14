@@ -58,10 +58,11 @@ mto init --request "<what the user typed>" --workspace .   # or: mto init --conf
 mto run
 ```
 
-Start `mto run` in the background; it keeps waking agents until no messages are pending. Every agent activation is a separate Claude Code run and costs usage; say so once before starting a large workflow.
+Start `mto dashboard --open` in the background first and tell the user its address (http://127.0.0.1:8787/): a read-only live view of every team, task, plan and file change. Then start `mto run` in the background; it keeps waking agents until no messages are pending. Every agent activation is a separate Claude Code run and costs usage; say so once before starting a large workflow.
 
 ## 4. Monitor
 
+- The dashboard shows the same live in a browser.
 - `mto status`: workflow state, each team's state, issues, escalations, agent activity and cost.
 - `mto log --limit 30`: audit trail, including every refused or denied action.
 - `mto deliverable --team <id> [--version n | --history]`: a team's deliverable and its versions.

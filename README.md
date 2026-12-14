@@ -73,10 +73,30 @@ What happens next:
 
 1. The skill tells you which teams will run and for what objective, then starts `mto run`, which wakes agents until no work is left. Every agent activation is a separate Claude Code run and costs usage; a full run is large.
 2. The Main Orchestrator plans; each team leader runs its team; every deliverable is reviewed and approved by the orchestrator before the next team starts.
-3. You follow it with `mto status`, `mto report` (progress and one next action first) and `mto log --limit 30`. When something needs you (a limit reached, a critical security finding) it shows under "Needs you" with the exact `mto resolve ESC-n --action ...` command.
+3. Watch it live with `mto dashboard --open` (a web page on your machine, see below), or follow it with `mto status`, `mto report` (progress and one next action first) and `mto log --limit 30`. When something needs you (a limit reached, a critical security finding) it shows under "Needs you" with the exact `mto resolve ESC-n --action ...` command.
 4. At the end `mto report` is the consolidated result. State lives in `.mto/` (add it to `.gitignore`); the plans and graphs live in `outputs/` (add `graphify-out/` to `.gitignore` if you use graph-view).
 
 In a partial run each team keeps its dependencies on the other chosen teams and drops the rest. It is told which teams are not in the run, so it works from the repository, the project graph and your objective, and records its assumptions. QA and Security are mandatory gates only when they are in the run.
+
+## Watching it work
+
+The agents run as background `claude -p` processes, so there is nothing to look at in your editor. Start the dashboard in a second terminal:
+
+```
+mto dashboard --open           # http://127.0.0.1:8787/ ; --port N to change it; Ctrl+C stops it
+```
+
+It is a read-only page that refreshes every two seconds and shows, for the newest workflow in `.mto/`:
+
+- **Team flow:** every team as a box in its dependency order, with its stage (not started, in progress, submitted, reviewing, revision required, blocked, approved) as a label and colour.
+- **Teams:** per team its tasks done, which agents are running right now, review rounds, revisions, the latest deliverable's summary and its graph size.
+- **Activity:** what just happened, newest first: who submitted or approved what, tasks handed out and finished, issues reported, graph updates, and the messages that crossed between teams.
+- **Tasks:** every task with its owner, reviewer, status and the files it covers.
+- **Plans:** each approved plan version with its requirements and what changed since the last one.
+- **File changes:** files changed on disk that are not in the graph yet (by team), and the recent graph updates with what was added, changed or deleted.
+- **Issues**, plus a red banner with the exact `mto resolve` command whenever something needs you.
+
+It never writes to the workflow database, listens only on `127.0.0.1` (other machines cannot reach it), answers only GET requests and checks the Host header. Text written by agents is shown as plain text, never as HTML. It shows the newest workflow only; for another project start it from that project's folder (or set `MTO_HOME`).
 
 ## How it works
 
@@ -197,6 +217,7 @@ ORCHESTRATOR --HANDOFF(revalidation)--> Team B leader --review-upstream --resolv
 | `engine/mto/prompts/{orchestrator,leader,member}.md` | Role instructions appended to each agent's system prompt |
 | `hooks/guard.py` | Tool guard for spawned agents |
 | `teams/<name>/team.json`, `TEAM.md` | Team library: reusable team definitions, their full instructions, and the skills in `teams/<name>/skills/` that every agent of the team receives (`planning`, `design`, `backend`, `mobile`, `qa`, `security`, `devops`, `technical_lead` so far). `teams/_shared/skills/` holds skills several teams share. Two of them go to every agent of every team and to the orchestrator, added by the loader unless the entry already lists one of that name: `working-discipline` (grounded claims, task execution with recorded rulings, debugging by root cause, the simplest solution, a small context, plain comments, accessibility basics for anything with a screen) and `adhd-reporting`. They are not listed in any `team.json`. Every agent pays for them on every turn (about 1.1k tokens for `working-discipline`), so a test caps the file at 4,400 characters. A member's own `skills` may point into another team's folder (Mobile's architect uses `../backend/skills/postgres.md`). |
+| `engine/mto/dashboard.py`, `dashboard.html` | The read-only live dashboard: a snapshot of teams, tasks, deliverables, messages, plans and file changes, and the localhost server and single page that show it |
 | `engine/mto/secretscan.py` | Credential patterns shared by the submit check and the guard |
 | `engine/mto/graph_core.py`, `graph_extract.py`, `graph_query.py` | The persistent project graph, with the real graph-view merged in when `graphifyy` is installed (see `docs/GRAPH.md`): layout, locking and atomic persistence, scanning and incremental updates, assembly, team views, validation and recovery, plans and records; per-file extraction; scoped queries and impact analysis |
 | `engine/mto/plugins.py` | Finds the plugins a team needs and how its headless agents can load them |
@@ -239,7 +260,7 @@ ORCHESTRATOR --HANDOFF(revalidation)--> Team B leader --review-upstream --resolv
 
 | Role | Commands |
 |---|---|
-| Human (no token) | `init`, `run [--once] [--max-parallel N]`, `status`, `report`, `log`, `resolve ESC-n --action retry\|dismiss\|abort\|acknowledge` (`acknowledge` only for a critical finding), `deliverable` |
+| Human (no token) | `dashboard [--port N] [--open]`, `init`, `run [--once] [--max-parallel N]`, `status`, `report`, `log`, `resolve ESC-n --action retry\|dismiss\|abort\|acknowledge` (`acknowledge` only for a critical finding), `deliverable` |
 | Orchestrator | `inbox`, `plan`, `assign`, `validate`, `approve`, `reject`, `decide-issue`, `request-revision`, `finalize`, `deliverable`, `status`, `send` |
 | Member | `deliverable` shows junior and mid-level members the core fields only (`condensed`, with an `omitted` list) unless they pass `--full`; seniors, leaders and the orchestrator always read everything, and a leader's assignment message always carries the full upstream content. |
 | Everyone | `graph status\|query\|explain\|path\|callers\|impact\|communities` (read-only, defaults to your team's graph; `--project` for the whole), `graph update [--task T-n] [--path P]` (your team's files; `--all` for the orchestrator or human). Human only: `graph init\|rebuild\|recover\|graph-view\|ingest FILE\|install-git-hook`. |
@@ -310,6 +331,7 @@ cd tests && python -m unittest -v
 | `test_review.py` | Senior review of junior tasks: required reviewer, in_review until approved, send-back |
 | `test_plugins.py` | Plugin resolution (including a manifest name that differs from the settings key), `--plugin-dir` for the requiring team only, availability stated in prompts |
 | `test_security_gate.py` | Security's own outcome names, required `tested_scope` and `unverified_areas`, held DevOps, critical findings escalated and acknowledged, the authorized network scope including bypass attempts, exploitation limits, launcher env and prompt rules |
+| `test_dashboard.py` | The dashboard's snapshot (teams, tasks, deliverables, feed, issues, plans, graph changes), that it never writes to the workflow database, answers only GET on 127.0.0.1 with a host check, exposes no tokens, and the `mto dashboard` command |
 | `test_graph_view.py` | The real graph-view CLI merged into the project graph: detection, matching without duplicates, replacing on re-merge, secrets, failure and missing-install handling (skipped where it is not installed) |
 | `test_graph.py`, `test_graph_engine.py` | The graph service (layout, first build, reuse without parsing, incremental updates, deletes and renames, concurrency, interrupted updates, corruption recovery, stale detection, plans and versions, defects and findings, queries, ingest) and its use in the workflow (hand-off enforcement, plan storage, scoped updates and impact notices, briefs, guard rules, CLI end to end, git hooks) |
 | `test_universal_skills.py` | Every library team, the orchestrator and every rendered agent prompt carry `working-discipline` once, project teams get it too, team files hold no stale copies, the skill covers its seven disciplines within its size cap |

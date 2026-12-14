@@ -10,13 +10,14 @@ import os
 import sys
 from pathlib import Path
 
+from .dashboard import serve
 from .install import FOLDERS, install_skills
 from .model import (
     USER, MtoError, config_for_teams, inline_config, library_teams, load_config, parse_request, parse_team_list,
 )
 from .store import Store
 
-HUMAN_ONLY = {"init", "run", "resolve", "log"}
+HUMAN_ONLY = {"init", "run", "resolve", "log", "dashboard"}
 GRAPH_HUMAN_ONLY = {"init", "rebuild", "recover", "ingest", "graph-view", "install-git-hook"}
 HOOK = """#!/bin/sh
 # Keeps the project graph current after {event}; written by `mto graph install-git-hook`.
@@ -73,6 +74,9 @@ def build_parser():
     s.add_argument("--objective")
     s.add_argument("--workspace", help="project folder for --teams (default: the current folder)")
     sub.add_parser("teams", help="list the library teams, what each is for and what it depends on")
+    s = sub.add_parser("dashboard", help="a read-only web page showing every team, task, plan and change (human)")
+    s.add_argument("--port", type=int, default=8787)
+    s.add_argument("--open", action="store_true", help="open it in your browser")
     s = sub.add_parser("install", help="copy the skills into Claude Code, Cursor or Antigravity skill folders")
     s.add_argument("--platform", required=True, choices=sorted(FOLDERS))
     s.add_argument("--scope", default="project", choices=["project", "user"])
@@ -275,6 +279,23 @@ def _graph_command(e, actor, wf, args, home):
     if cmd == "ingest":
         return svc.ingest(_read_json(args.file))
     return {"hooks": install_git_hook(svc.root, home)}
+
+
+def _dashboard(args, home):
+    import webbrowser
+    try:
+        server = serve(home, port=args.port)
+    except OSError as err:
+        raise MtoError(f"cannot listen on port {args.port} ({err.strerror}); try --port <another number>") from err
+    url = f"http://127.0.0.1:{server.server_address[1]}/"
+    print(f"dashboard: {url}  (read-only, this machine only; Ctrl+C stops it)", flush=True)
+    if args.open:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
 
 
 def _workflow_id(store):
@@ -498,6 +519,8 @@ def main(argv=None):
             result = dispatch(args, None, None, None)
             _out(result)
             return 0
+        if args.cmd == "dashboard":
+            return _dashboard(args, _home())
         home = _home()
         store = Store(home / "state.db")
         from .workflow import Engine
