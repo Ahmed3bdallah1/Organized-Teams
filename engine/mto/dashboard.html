@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Organized-Teams dashboard</title>
+<style>
+:root{--bg:#f4f6f9;--card:#fff;--text:#1b2330;--muted:#4a5568;--line:#cfd6e0;--ctl:#68727f;--accent:#1d4ed8;
+--ok-bg:#dcf5e3;--ok:#0d4a21;--run-bg:#dbeafe;--run:#123b7a;--rev-bg:#ede4fb;--rev:#3f1d7a;--warn-bg:#fdf0cc;--warn:#5c3b00;
+--bad-bg:#fde2e2;--bad:#7a1414;--idle-bg:#e8ebef;--idle:#3a4350;--done-bg:#d4f1f1;--done:#0b4a4a}
+@media (prefers-color-scheme:dark){:root{--bg:#0f141b;--card:#171e28;--text:#e6ebf2;--muted:#a9b4c4;--line:#334052;--ctl:#7f8da3;--accent:#8ab4ff;
+--ok-bg:#123a22;--ok:#bff0cd;--run-bg:#12305c;--run:#cfe2ff;--rev-bg:#2c1d52;--rev:#e2d6ff;--warn-bg:#4a3300;--warn:#ffe2a1;
+--bad-bg:#561616;--bad:#ffd0d0;--idle-bg:#2a323e;--idle:#cfd7e3;--done-bg:#0c3b3b;--done:#c6f2f2}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line);background:var(--card)}
+h1{font-size:18px;margin:0}h2{font-size:15px;margin:0 0 10px}
+.objective{flex:1 1 300px;color:var(--muted)}
+main{padding:16px 20px;display:grid;gap:16px;max-width:1500px;margin:auto}
+section,.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+.summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;padding:0;border:0;background:none}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.stat b{display:block;font-size:22px}.stat span{color:var(--muted);font-size:13px}
+.badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap;background:var(--bg-c,var(--idle-bg));color:var(--fg-c,var(--idle))}
+.s-APPROVED,.st-done,.st-approved{--bg-c:var(--ok-bg);--fg-c:var(--ok)}
+.s-IN_PROGRESS,.st-in_progress,.st-RUNNING,.st-running{--bg-c:var(--run-bg);--fg-c:var(--run)}
+.s-SUBMITTED_FOR_REVIEW,.s-REVIEWING,.st-in_review,.st-submitted{--bg-c:var(--rev-bg);--fg-c:var(--rev)}
+.s-REVISION_REQUIRED,.st-blocked,.st-stale{--bg-c:var(--warn-bg);--fg-c:var(--warn)}
+.s-REJECTED,.s-BLOCKED,.st-rejected{--bg-c:var(--bad-bg);--fg-c:var(--bad)}
+.s-IMPLEMENTATION_COMPLETED{--bg-c:var(--done-bg);--fg-c:var(--done)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}
+.card{padding:12px}.card h3{margin:0 0 6px;font-size:15px;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.muted{color:var(--muted)}.small{font-size:13px}
+.bar{height:8px;border-radius:4px;background:var(--idle-bg);overflow:hidden;margin:8px 0 4px}.bar i{display:block;height:100%;background:var(--accent)}
+.agents span{display:inline-block;margin-right:8px}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;border:2px solid var(--muted);margin-right:3px}.dot.on{background:var(--accent);border-color:var(--accent)}
+details summary{cursor:pointer;color:var(--accent)}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.tabs button,#pause{font:inherit;background:var(--card);color:var(--text);border:1px solid var(--ctl);border-radius:8px;padding:5px 12px;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--accent);color:var(--card);border-color:var(--accent)}
+#pause{padding:4px 10px;border-radius:8px;cursor:pointer}
+button:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+ul.feed{list-style:none;margin:0;padding:0;max-height:520px;overflow:auto}ul.feed li{padding:5px 0;border-bottom:1px solid var(--line);display:flex;gap:10px}
+ul.feed time{color:var(--muted);min-width:64px;font-size:13px}
+.alert{background:var(--bad-bg);color:var(--bad);border:2px solid var(--bad);border-radius:10px;padding:10px 14px}
+.alert code,code{font-family:ui-monospace,Consolas,monospace;font-size:13px;background:var(--idle-bg);color:var(--idle);padding:1px 5px;border-radius:4px}
+.empty{color:var(--muted);padding:14px 0}
+svg{width:100%;height:auto;max-height:340px}svg text{font:12px system-ui,sans-serif}
+.node rect{fill:var(--bg-c,var(--idle-bg));stroke:var(--line);rx:8}.node text{fill:var(--fg-c,var(--idle))}
+.edge{fill:none;stroke:var(--muted);stroke-width:1.4}
+.chips span{display:inline-block;background:var(--idle-bg);color:var(--idle);border-radius:6px;padding:0 6px;margin:2px 4px 2px 0;font-size:12px}
+@media (prefers-reduced-motion:no-preference){.bar i{transition:width .4s}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Organized-Teams</h1>
+  <div class="objective" id="objective">Loading…</div>
+  <span id="wfstate" class="badge"></span>
+  <span class="muted small" id="updated"></span>
+  <button id="pause" type="button">Pause</button>
+</header>
+<main>
+  <div id="alerts" role="alert"></div>
+  <div class="summary" id="summary"></div>
+  <section aria-labelledby="flowh"><h2 id="flowh">Team flow</h2><svg id="flow" role="img" aria-label="Teams and their dependencies"></svg></section>
+  <section aria-labelledby="teamsh"><h2 id="teamsh">Teams</h2><div class="cards" id="teams"></div></section>
+  <section aria-label="Details">
+    <div class="tabs" role="tablist" id="tabs"></div>
+    <div id="panel" role="tabpanel"></div>
+  </section>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const STAGE_MARK = {APPROVED:"✓", IN_PROGRESS:"▶", NOT_STARTED:"○", SUBMITTED_FOR_REVIEW:"◔", REVIEWING:"◔", IMPLEMENTATION_COMPLETED:"◑",
+  REVISION_REQUIRED:"↺", REJECTED:"✕", BLOCKED:"■"};
+function el(tag, props, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) { if (k === "class") n.className = v; else if (v !== null && v !== undefined) n.setAttribute(k, v); }
+  for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) n.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  return n;
+}
+const badge = (cls, text) => el("span", {class: "badge " + cls}, text);
+const stage = s => badge("s-" + s, (STAGE_MARK[s] || "•") + " " + s.replaceAll("_", " ").toLowerCase());
+const ago = at => { if (!at) return ""; const s = Math.max(0, (Date.now() - new Date(at)) / 1000);
+  return s < 60 ? Math.floor(s) + "s ago" : s < 3600 ? Math.floor(s / 60) + "m ago" : s < 86400 ? Math.floor(s / 3600) + "h ago" : Math.floor(s / 86400) + "d ago"; };
+const empty = text => el("div", {class: "empty"}, text);
+let data = null, tab = "Activity", paused = false, last = "";
+
+function renderSummary(d) {
+  const t = d.totals, box = $("summary"); box.replaceChildren();
+  for (const [value, label] of [[`${t.approved} / ${t.teams}`, "teams approved"], [`${t.tasks_done} / ${t.tasks}`, "tasks done"],
+      [t.agents_running, "agents running now"], [t.open_issues, "open issues"], [t.activations, "agent runs"], ["$" + t.cost.toFixed(2), "cost so far"]])
+    box.append(el("div", {class: "stat"}, el("b", {}, value), el("span", {}, label)));
+}
+function renderAlerts(d) {
+  const box = $("alerts"); box.replaceChildren();
+  for (const e of d.escalations) box.append(el("div", {class: "alert"}, el("b", {}, "Needs you: "), e.reason.replaceAll("_", " "),
+    e.team_id ? ` (team ${e.team_id})` : "", ". Decide with ", el("code", {}, e.resolve + ' --notes "..."')));
+}
+function renderFlow(d) {
+  const svg = $("flow"), by = Object.fromEntries(d.teams.map(t => [t.team, t])), level = {};
+  const lv = k => level[k] ?? (level[k] = by[k].depends_on.length ? 1 + Math.max(...by[k].depends_on.filter(x => by[x]).map(lv), -1) : 0);
+  d.teams.forEach(t => lv(t.team));
+  const cols = {}; d.teams.forEach(t => (cols[level[t.team]] ||= []).push(t.team));
+  const pos = {}, W = 168, H = 50, GX = 54, GY = 18;
+  for (const [l, names] of Object.entries(cols)) names.forEach((n, i) => pos[n] = {x: 10 + l * (W + GX), y: 10 + i * (H + GY)});
+  const width = 20 + (Math.max(...Object.keys(cols).map(Number)) + 1) * (W + GX), height = 20 + Math.max(...Object.values(cols).map(c => c.length)) * (H + GY);
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`); svg.replaceChildren();
+  const ns = (tag, attrs, ...kids) => { const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v); n.append(...kids); return n; };
+  for (const t of d.teams) for (const dep of t.depends_on) if (pos[dep]) {
+    const a = pos[dep], b = pos[t.team], x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x, y2 = b.y + H / 2, mx = (x1 + x2) / 2;
+    svg.append(ns("path", {class: "edge", d: `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`}));
+  }
+  for (const t of d.teams) {
+    const p = pos[t.team], g = ns("g", {class: "node s-" + t.stage, transform: `translate(${p.x},${p.y})`});
+    g.append(ns("rect", {width: W, height: H}), ns("text", {x: 10, y: 20, "font-weight": 700}, t.team.replaceAll("_", " ")),
+      ns("text", {x: 10, y: 38}, (STAGE_MARK[t.stage] || "•") + " " + t.stage.replaceAll("_", " ").toLowerCase()));
+    svg.append(g);
+  }
+}
+function renderTeams(d) {
+  const box = $("teams"); box.replaceChildren();
+  for (const t of d.teams) {
+    const [done, total] = t.tasks_done.split("/").map(Number), run = t.agents.filter(a => a.run_state === "running").length;
+    const latest = t.deliverables[t.deliverables.length - 1];
+    box.append(el("div", {class: "card"},
+      el("h3", {}, t.name, stage(t.stage)),
+      el("div", {class: "muted small"}, t.depends_on.length ? "after " + t.depends_on.join(", ") : (t.oversight ? "oversees every team" : "starts first"),
+        t.approved_version ? ` · approved v${t.approved_version}` : ""),
+      el("div", {class: "bar", role: "img", "aria-label": `${done} of ${total} tasks done`}, el("i", {style: `width:${total ? 100 * done / total : 0}%`})),
+      el("div", {class: "small"}, `${done} of ${total} tasks done`, t.review_rounds ? ` · ${t.review_rounds} review round(s)` : "", t.revision_cycles ? ` · ${t.revision_cycles} revision(s)` : ""),
+      t.held_by ? el("div", {class: "small"}, "Held by " + t.held_by) : null,
+      t.blocked_reason ? el("div", {class: "small"}, "Blocked: " + t.blocked_reason) : null,
+      el("div", {class: "agents small"}, ...t.agents.map(a => el("span", {title: `${a.id}: ${a.run_state}, ${a.activations} run(s)`}, el("i", {class: "dot" + (a.run_state === "running" ? " on" : "")}), a.id.replace(t.team + "_", ""))),
+        el("span", {class: "muted"}, run ? `${run} running` : "idle")),
+      latest ? el("div", {class: "small muted"}, `v${latest.version} ${latest.status}: ${latest.summary}`) : null,
+      t.graph ? el("div", {class: "small muted"}, `graph v${t.graph.version}, ${t.graph.nodes} nodes`) : null));
+  }
+}
+function table(head, rows) {
+  return el("table", {}, el("thead", {}, el("tr", {}, head.map(h => el("th", {}, h)))), el("tbody", {}, rows.map(r => el("tr", {}, r.map(c => el("td", {}, c))))));
+}
+const PANELS = {
+  Activity: d => d.feed.length ? el("ul", {class: "feed"}, d.feed.map(f => el("li", {}, el("time", {datetime: f.at}, ago(f.at)), f.text))) : empty("Nothing has happened yet."),
+  Tasks: d => { const rows = d.teams.flatMap(t => t.tasks.map(k => [t.team, k.id, k.title, k.owner + (k.reviewer ? ` (reviewer ${k.reviewer})` : ""),
+      badge("st-" + k.status, k.status.replaceAll("_", " ")), el("span", {class: "chips"}, k.paths.map(p => el("span", {}, p)))]));
+    return rows.length ? table(["Team", "Task", "What", "Owner", "Status", "Files it covers"], rows) : empty("No tasks yet. Leaders create them after they read the plan."); },
+  Plans: d => d.plans.length ? el("div", {}, d.plans.map(p => el("div", {class: "card", style: "margin-bottom:10px"},
+      el("h3", {}, `${p.name} · version ${p.version}`, el("span", {class: "muted small"}, ago(p.approved_at))),
+      el("div", {class: "small muted"}, `${p.versions} version(s) kept` + (p.affected_teams.length ? ` · last change touched ${p.affected_teams.join(", ")}` : "")),
+      ["added", "removed", "modified"].some(k => (p.changed[k] || []).length) ? el("div", {class: "small"},
+        ["added", "removed", "modified"].filter(k => (p.changed[k] || []).length).map(k => `${k}: ${p.changed[k].join(", ")}  `)) : null,
+      table(["ID", "Requirement"], p.requirements.map(r => [r.id, r.title]))))) :
+    empty(d.graph.enabled ? "No plan approved yet. It appears here the moment the planning team's deliverable is approved." : "Plans are stored when graphs are enabled."),
+  "File changes": d => {
+    const pend = Object.entries(d.changes.pending);
+    return el("div", {}, el("h2", {}, "Changed on disk, not yet in the graph"),
+      pend.length ? pend.map(([team, files]) => el("p", {}, el("b", {}, team + ": "), el("span", {class: "chips"}, files.map(f => el("span", {}, f))))) : empty(d.graph.enabled ? "Everything on disk is in the graph." : "Graphs are off, so file changes are not tracked."),
+      el("h2", {}, "Recent graph updates"),
+      d.changes.updates.length ? table(["When", "Team", "Task", "Result", "Files"], d.changes.updates.map(u => [ago(u.at), u.team || "all", u.task_id || "", u.status.replaceAll("_", " ").toLowerCase(),
+        el("span", {class: "chips"}, [["added", u.added, u.counts.added], ["changed", u.modified, u.counts.modified], ["deleted", u.deleted, u.counts.deleted]]
+          .flatMap(([k, v, n]) => [...v.map(f => el("span", {}, k + " " + f)), n > v.length ? el("span", {}, `${n - v.length} more ${k}`) : null]))])) : empty("No updates yet."));
+  },
+  Issues: d => d.issues.length ? table(["Issue", "From", "Severity", "Status", "Summary"], d.issues.map(i => [i.issue_id, i.reporter_team, i.severity, i.status, i.summary])) : empty("No open issues."),
+};
+function renderTabs() {
+  const tabs = $("tabs"); tabs.replaceChildren();
+  for (const name of Object.keys(PANELS)) {
+    const b = el("button", {type: "button", role: "tab", "aria-selected": String(name === tab)}, name);
+    b.onclick = () => { tab = name; renderTabs(); renderPanel(); }; tabs.append(b);
+  }
+}
+function renderPanel() { $("panel").replaceChildren(data ? PANELS[tab](data) : empty("Loading…")); }
+function render(d) {
+  if (!d.workflow) { $("objective").textContent = d.message; $("wfstate").textContent = ""; return; }
+  data = d;
+  $("objective").textContent = d.workflow.objective || "(no objective given)";
+  const s = $("wfstate"); s.textContent = d.workflow.state.replaceAll("_", " ").toLowerCase();
+  s.className = "badge " + (d.workflow.state === "COMPLETED" ? "s-APPROVED" : d.workflow.state === "BLOCKED" || d.workflow.state === "FAILED" ? "s-BLOCKED" : "s-IN_PROGRESS");
+  renderAlerts(d); renderSummary(d); renderFlow(d); renderTeams(d); renderPanel();
+}
+async function poll() {
+  if (paused) return;
+  try {
+    const text = await (await fetch("/api/state", {cache: "no-store"})).text();
+    if (text !== last) { last = text; render(JSON.parse(text)); }
+    $("updated").textContent = "updated " + new Date().toLocaleTimeString();
+  } catch (e) { $("updated").textContent = "cannot reach the dashboard server; retrying"; }
+}
+$("pause").onclick = e => { paused = !paused; e.target.textContent = paused ? "Resume" : "Pause"; if (!paused) poll(); };
+renderTabs(); renderPanel(); poll(); setInterval(poll, 2000); setInterval(() => data && renderPanel(), 10000);
+</script>
+</body>
+</html>
