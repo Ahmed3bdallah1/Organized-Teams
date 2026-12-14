@@ -37,7 +37,7 @@ class TeamLibrary(unittest.TestCase):
         self.assertEqual(len(planning["members"]), 5)
         self.assertEqual(len(planning["acceptance_criteria"]), 11)
         self.assertEqual([s["name"] for s in planning["skills"]],
-                         ["executable-plans", "human-requirements", "no-slop-writing"])
+                         ["executable-plans", "human-requirements", "no-slop-writing", "working-discipline", "adhd-reporting"])
         self.assertEqual(planning["model"], "haiku")  # project override wins over the library
         self.assertEqual(Path(cfg["runtime"]["workspace"]), Path(folder).resolve())
 
@@ -51,7 +51,7 @@ class TeamLibrary(unittest.TestCase):
         self.assertIn("UI/UX DESIGN TEAM", design["instructions"])
         self.assertEqual(len(design["members"]), 7)
         self.assertEqual(len(design["acceptance_criteria"]), 11)
-        self.assertEqual([s["name"] for s in design["skills"]], ["design-direction", "anti-slop-ui"])
+        self.assertEqual([s["name"] for s in design["skills"]], ["design-direction", "anti-slop-ui", "working-discipline", "adhd-reporting"])
         self.assertEqual(cfg["runtime"]["plugins"]["ui-ux-pro-max"], {"status": "missing"})
 
     def test_backend_team_shares_skills_and_levels(self):
@@ -65,7 +65,7 @@ class TeamLibrary(unittest.TestCase):
         self.assertEqual(len(backend["acceptance_criteria"]), 13)
         self.assertEqual([s["name"] for s in backend["skills"]],
                          ["api-contract", "postgres", "security", "correctness",
-                          "tdd-evidence", "code-comments", "adhd-reporting"])
+                          "tdd-evidence", "code-comments", "working-discipline", "adhd-reporting"])
         self.assertEqual({m["level"] for m in backend["members"]}, {"senior", "mid", "junior"})
         h = Harness(cfg)
         lead = h.store.one("SELECT * FROM agents WHERE workflow_id=? AND agent_id='backend_lead'", (h.wf,))
@@ -81,7 +81,7 @@ class TeamLibrary(unittest.TestCase):
         self.assertEqual((len(mobile["members"]), len(mobile["acceptance_criteria"])), (8, 13))
         self.assertEqual([s["name"] for s in mobile["skills"]],
                          ["mobile-architecture", "mobile-layout", "mobile-hard-topics", "review-gates",
-                          "tdd-evidence", "code-comments", "adhd-reporting", "agent-efficiency"])
+                          "tdd-evidence", "code-comments", "working-discipline", "adhd-reporting"])
         h = Harness(cfg)
         prompt = {a: render_system_prompt(h.e, h.wf, h.store.one(
             "SELECT * FROM agents WHERE workflow_id=? AND agent_id=?", (h.wf, a)))
@@ -102,7 +102,7 @@ class TeamLibrary(unittest.TestCase):
         self.assertTrue(qa["release_gate"])
         self.assertEqual([s["name"] for s in qa["skills"]],
                          ["qa-method", "test-scrutiny", "mobile-verification", "human-verification",
-                          "code-comments", "adhd-reporting", "agent-efficiency"])
+                          "code-comments", "working-discipline", "adhd-reporting"])
         h = Harness(cfg)
         prompt = {a: render_system_prompt(h.e, h.wf, h.store.one(
             "SELECT * FROM agents WHERE workflow_id=? AND agent_id=?", (h.wf, a)))
@@ -134,7 +134,7 @@ class TeamLibrary(unittest.TestCase):
         self.assertLess(graph.order.index("security"), graph.order.index("devops"))
         self.assertEqual((len(security["members"]), len(security["acceptance_criteria"])), (6, 12))
         self.assertEqual([s["name"] for s in security["skills"]],
-                         ["security-assessment", "code-comments", "adhd-reporting", "agent-efficiency"])
+                         ["security-assessment", "code-comments", "working-discipline", "adhd-reporting"])
         self.assertEqual(security["network_scope"], [])
         self.assertEqual(widened["teams"][3]["network_scope"], ["staging.example.com"])
         self.assertTrue(security["escalate_critical"] and security["secret_scan"])
@@ -174,7 +174,7 @@ class TeamLibrary(unittest.TestCase):
         self.assertEqual(graph.deps["technical_lead"], [])
         self.assertEqual((len(lead["members"]), len(lead["acceptance_criteria"])), (4, 12))
         self.assertEqual([s["name"] for s in lead["skills"]],
-                         ["allocation-and-phases", "technical-review", "adhd-reporting", "agent-efficiency"])
+                         ["allocation-and-phases", "technical-review", "working-discipline", "adhd-reporting"])
         self.assertEqual(lead["release_gate"]["failing"], ["REVISION_REQUIRED", "REJECTED", "BLOCKED"])
         self.assertEqual((len(lead["review_dimensions"]), len(lead["required_fields"])), (9, 7))
         self.assertEqual(lead["write_scope"], ["docs/technical/*", "technical/*"])
@@ -200,7 +200,7 @@ class TeamLibrary(unittest.TestCase):
                          {"planning", "design", "backend", "mobile", "qa", "security"})
         self.assertEqual((len(devops["members"]), len(devops["acceptance_criteria"])), (6, 12))
         self.assertEqual([s["name"] for s in devops["skills"]],
-                         ["pipeline-safety", "tdd-evidence", "code-comments", "adhd-reporting", "agent-efficiency"])
+                         ["pipeline-safety", "tdd-evidence", "code-comments", "working-discipline", "adhd-reporting"])
         self.assertTrue(devops["secret_scan"])
         self.assertEqual(devops["shell_deny"], ["production_deploy"])
         self.assertNotIn("write_scope", devops)
@@ -223,7 +223,8 @@ class TeamLibrary(unittest.TestCase):
             "members": [{"id": "team_a_dev", "specialty": "dev", "skills": ["skills/sql.md"]}]}]}))
         t = cfg["teams"][0]
         self.assertEqual(t["instructions"], "Use the company glossary.")
-        self.assertEqual(t["skills"], [{"name": "api-design", "text": "Version every endpoint."}])
+        self.assertEqual([s["name"] for s in t["skills"]], ["api-design", "working-discipline", "adhd-reporting"])
+        self.assertEqual(t["skills"][0], {"name": "api-design", "text": "Version every endpoint."})
         self.assertEqual(t["members"][0]["skills"], [{"name": "sql", "text": "Index foreign keys."}])
 
     def test_missing_file_is_reported(self):

@@ -175,6 +175,10 @@ class GuardKeepsOffClaimedFiles(unittest.TestCase):
         self.assertIsNone(self.write("a_dev", "src/api/users.py"))
         self.assertIsNone(self.write("b_dev", "src/ui/main.py"))
 
+    @unittest.skipUnless(os.name == "nt", "path case only differs on case-insensitive file systems")
+    def test_a_different_letter_case_does_not_get_past_a_claim_on_windows(self):
+        self.assertIn(self.claimed, self.write("b_dev", "SRC/API/users.py"))
+
     def test_a_finished_task_releases_the_file_and_a_missing_state_file_never_blocks_work(self):
         self.h.e.task_update(self.h.who("a_dev"), self.h.wf, self.claimed, "done", "built")
         self.assertIsNone(self.write("b_dev", "src/api/users.py"))
